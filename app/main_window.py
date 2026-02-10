@@ -16,28 +16,37 @@ class MainWindow(QMainWindow):
         self.username = username
         self.db = DatabaseHelper()
         self.setWindowTitle(f"Vehicle Detection - Logged in as {username}")
-        self.setGeometry(300, 200, 420, 380)
 
-        self.setStyleSheet(self.dark_mode_style())  # Apply dark theme
+        # 🔹 Medium-size main window for better visibility
+        self.setGeometry(400, 200, 600, 420)
+
+        self.setStyleSheet(self.dark_mode_style())
         self.initUI()
 
     def initUI(self):
         layout = QVBoxLayout()
 
+        # 🔹 Buttons
         self.start_btn = QPushButton("🚗 Start Detection")
         self.snapshot_btn = QPushButton("📸 Open Snapshots")
-        self.view_users_btn = QPushButton("👥 View Users")  # New button
+        self.view_users_btn = QPushButton("👥 View Users")
         self.logout_btn = QPushButton("🔒 Logout")
 
-        # Set button behavior
+        # Connect actions
         self.start_btn.clicked.connect(self.start_detection)
         self.snapshot_btn.clicked.connect(self.open_snapshots)
         self.view_users_btn.clicked.connect(self.view_users)
         self.logout_btn.clicked.connect(self.logout)
 
+        # 🔹 Set consistent button sizing and layout
         for btn in [self.start_btn, self.snapshot_btn, self.view_users_btn, self.logout_btn]:
-            btn.setMinimumHeight(45)
+            btn.setMinimumHeight(50)
+            btn.setCursor(Qt.PointingHandCursor)
             layout.addWidget(btn)
+
+        # 🔹 Add nice spacing and padding
+        layout.setContentsMargins(70, 40, 70, 40)
+        layout.setSpacing(20)
 
         container = QWidget()
         container.setLayout(layout)
@@ -47,7 +56,7 @@ class MainWindow(QMainWindow):
         try:
             detect_script = os.path.join(os.path.dirname(__file__), "realtime_detect.py")
             subprocess.Popen([sys.executable, detect_script])
-            QMessageBox.information(self, "Started", "🚀 Vehicle detection started!")
+            QMessageBox.information(self, "Started", "Vehicle Detection has Started!")
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to start detection:\n{e}")
 
@@ -80,24 +89,25 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Error", f"Failed to fetch users:\n{e}")
             return
 
+        # 🔹 User table popup
         dialog = QDialog(self)
         dialog.setWindowTitle("Registered Users")
-        dialog.setGeometry(400, 300, 400, 300)
+        dialog.setGeometry(450, 300, 400, 300)
 
         table = QTableWidget()
         table.setColumnCount(1)
         table.setHorizontalHeaderLabels(["Username"])
         table.horizontalHeader().setStretchLastSection(True)
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        table.setEditTriggers(QTableWidget.NoEditTriggers)  # ⛔ Disable editing
-        table.setSelectionBehavior(QTableWidget.SelectRows)  # Highlight full row
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
         table.setSelectionMode(QTableWidget.SingleSelection)
         table.setStyleSheet(self.dark_mode_style())
 
         table.setRowCount(len(users))
         for i, user in enumerate(users):
             item = QTableWidgetItem(user[0])
-            item.setFlags(item.flags() & ~Qt.ItemIsEditable)  # Explicitly read-only
+            item.setFlags(item.flags() & ~Qt.ItemIsEditable)
             table.setItem(i, 0, item)
 
         layout = QVBoxLayout()
@@ -120,7 +130,7 @@ class MainWindow(QMainWindow):
             border-radius: 8px;
             font-size: 15px;
             font-weight: bold;
-            padding: 8px;
+            padding: 10px;
         }
         QPushButton:hover {
             background-color: #2c2c2c;
@@ -143,9 +153,9 @@ class MainWindow(QMainWindow):
         }
         QLabel {
             color: white;
+            font-size: 15px;
         }
         """
-
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)

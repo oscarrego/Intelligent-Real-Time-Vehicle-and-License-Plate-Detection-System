@@ -1,79 +1,75 @@
-VERSION v2 — FULL TECHNICAL SUMMARY
-1. Project Structure (v2)
+1. PROJECT DIRECTORY STRUCTURE (V3)
+YOLO_Realtime
+│
+├── PROJECT_EXPORT.txt               # Combined project export (auto-generated)
+├── run.py                           # Application entry point (opens login window)
+├── t.py                             # Test script for loading YOLO plate model
+├── detections.db                    # SQLite database for users + snapshots
+├── requirements.txt                 # Python dependencies
+│
+├── app/                             # Main application logic
+│   ├── login_window.py              # Login + registration UI
+│   ├── main_window.py               # Main dashboard after login
+│   ├── realtime_detect.py           # YOLO detection window (vehicles + plates)
+│   ├── database.py                  # SQLite helper functions
+│   ├── utils.py                     # Empty placeholder for utilities
+│   └── __init__.py
+│
+├── models/
+│   ├── best.pt                      # YOLOv8 vehicle detection model
+│   └── lpr.pt                       # License plate detection model
+│
+├── number_plate/
+│   └── images                       # Folder for storing plate crops (empty)
+│
+├── detections/                      # Folder (empty) meant for detection data
+├── snapshots/                       # Saved snapshots from detection window
+├── input_videos/                    # Placeholder for video files
+│
+└── generate_tree_and_collect_code.py
+                                      # Script to export folder tree + Python source
 
-Root:
-E:\Project_30_10_2025(v2)\Code_and_Files\YOLO_Realtime
+2. PYTHON CODE SUMMARY (FILE-BY-FILE)
+2.1 run.py
 
-Key Folders and Files
+Minimal launcher file.
 
-app/
+Imports LoginWindow.
 
-database.py — New DB system with users + snapshots
+Creates QApplication and opens login UI.
 
-login_window.py — New login UI
+2.2 t.py (Test Script)
+model = YOLO("E:/Project/Code_and_Files/YOLO_Realtime/models/license_plate.pt")
 
-main_window.py — Main dashboard UI
 
-realtime_detect.py — YOLOv8 detection window
+Simple standalone tester to confirm the license plate model loads correctly.
 
-utils.py — Corrupted/empty (RTF header only)
+2.3 generate_tree_and_collect_code.py
 
-__init__.py
+Purpose:
 
-__pycache__/
+Generate a directory tree.
 
-models/best.pt — YOLOv8 trained model
+Combine all .py files into one PROJECT_EXPORT.txt.
 
-detections.db — SQLite DB for user accounts + snapshots
+Key features:
 
-detections/ — Empty folder (intended for future?)
+Recursively walks folders
 
-snapshots/ — Folder for saved detection images
+Writes directory tree section
 
-input_videos/ — For testing video input
+Writes all Python source code
 
-run.py — Application entry point
+Saves everything into a single export file
 
-generate_tree_and_collect_code.py — Same style as v1
+This file does NOT skip dataset folders in V3 (unlike V2).
 
-requirements.txt — Python dependencies
+3. app/ MODULE DETAILS
+3.1 app/database.py
 
-PROJECT_EXPORT.txt — Auto-generated combined file
+SQLite database handler providing:
 
-2. Functional Overview (v2)
-
-v2 moves from a single-file PyQt5 application (v1) to a multi-window, multi-module system with authentication and YOLOv8.
-
-Major upgrades compared to v1:
-
-Login + Registration system
-
-Dashboard Main Window
-
-YOLOv8 model (Ultralytics)
-
-Frameless, animated detection window
-
-Snapshot saving system
-
-User table viewer
-
-DB redesigned completely
-
-3. Source Code Breakdown (v2)
-A. run.py (Application Entry Point)
-
-Simply loads LoginWindow and runs QApplication.
-
-Main control flow:
-LoginWindow → MainWindow → YOLO Detection Window.
-
-B. app/database.py — Database Layer (NEW SYSTEM)
-Location:
-
-detections.db stored one level above /app.
-
-Tables Created
+Tables created:
 
 users
 
@@ -81,7 +77,7 @@ id (PK)
 
 username (unique)
 
-password
+password (plaintext)
 
 snapshots
 
@@ -91,261 +87,176 @@ vehicle_name
 
 image_path
 
-timestamp (auto)
+timestamp
 
-Features
+Functions:
 
-User registration
+register_user(username, password)
 
-User validation
+validate_user(username, password)
 
-Snapshot saving
+save_snapshot(vehicle_name, image_path)
 
-Backward compatible alias add_user()
+close()
 
-Opens DB on init
+Database file stored as:
+detections.db
 
-close() method provided
+3.2 app/login_window.py
 
-This is a major redesign — replaces v1’s detection_log + captured_screenshots.
+Implements login + registration UI.
 
-C. app/login_window.py — Authentication UI
-Window Features
+Key features:
 
-Username, Password fields
+Medium-sized centered window
 
-Login button
+Dark mode UI stylesheet
 
-Register button
+Username & password inputs
 
-Dark mode UI
+Login + Register buttons
 
-Message boxes for feedback
+Validation + message boxes
 
-Functionality
+Opens MainWindow on successful login
 
-login_user() validates via database
+3.3 app/main_window.py
 
-On success → launches MainWindow(username)
+Dashboard page after login.
 
-register_user() adds a new account
-
-Password stored in plaintext (security issue but typical for student project)
-
-This is new functionality not present in v1.
-
-D. app/main_window.py — Dashboard Window
-Buttons:
+Provides 4 main controls:
 
 Start Detection
+Launches realtime_detect.py in a separate process.
 
-Open Snapshots Folder
+Open Snapshots
+Opens the snapshots directory.
 
-View Users (New feature)
+View Users
+Opens popup table displaying all registered usernames.
 
 Logout
+Closes window and ends session.
 
-Features
+UI Features:
 
-Launches YOLO detection in new subprocess
+Dark mode
 
-Uses Python:
-subprocess.Popen([sys.executable, detect_script])
+Bigger buttons (50px height)
 
-Opens snapshot directory using os.startfile()
+Center layout with padding
 
-View all users:
+User-friendly popup designs
 
-Reads from detections.db
+3.4 app.realtime_detect.py
 
-Opens a QDialog with a QTableWidget
+This is the core detection engine.
 
-Fully styled dark theme
+Core Abilities
 
-Security
+YOLOv8 vehicle detection (best.pt)
 
-Usernames are visible to all logged-in users (no restrictions)
+YOLOv8 license plate detection (lpr.pt)
 
-E. app/realtime_detect.py — YOLOv8 Detection Window
-New Major Component — Replaces v1 main.py
-Key Features
-
-Uses Ultralytics YOLOv8 (best.pt) for detection
-
-Frameless window
-
-Window drag support
-
-Fullscreen toggle
-
-Drop shadow effects
-
-Animations (start button bounce)
-
-Camera Feed
-
-Hardcoded URL again:
-"http://xxx.xxx.xx.xxx:xxxx/video"
-
-Detection Loop
-
-Timer-based frame updates (QTimer)
-
-YOLO inference each frame
+Frame-by-frame optimized inference
 
 FPS calculation
 
-Vehicle count using bounding boxes
+Vehicle count display
 
-Annotated frame drawn with YOLO’s .plot()
+Plate crop preview overlay
 
-Controls
+Snapshot saving
 
-Start Detection
+Fullscreen/drag window support
 
-Stop
+Fully custom frameless UI with shadow
 
-Save Snapshot
+Processing Logic
 
-Status labels
+Capture frame from DroidCam IP stream.
 
-FPS counter
+Resize to 640×640 for inference.
 
-Vehicle count
+Run vehicle detection.
 
-Snapshot Saving
+For each vehicle detect plate inside vehicle crop.
 
-Saves snapshot_YYYYMMDD_HHMMSS.jpg into /snapshots/
+Draw:
 
-Does NOT save snapshot to database (only saved to filesystem)
+Green corner boxes for vehicles
 
-Other UI Enhancements
+Yellow boxes for plates
 
-Custom title bar buttons
+Plate preview crop overlay
 
-Shadow around window
+FPS & vehicle count
 
-Smooth animations
+Convert BGR → RGB → QImage and render to UI.
 
-Dark theme styling
+Performance System
 
-F. app/utils.py
+Uses torch.cuda if available
 
-Contains only:
-{ \rtf1 }
+Runs detection every timer_interval_ms (≈12 FPS)
 
-Appears corrupted or incomplete (should be removed or fixed).
+Prevents UI freezing
 
-G. generate_tree_and_collect_code.py (same as v1)
+Ensures real-time output
 
-Creates directory tree
+3.5 app/utils.py
 
-Exports all .py sources
+Empty placeholder file.
+Included for future utility functions.
 
-Skips "train" and "test" folders
+4. MODELS
+Two YOLO models are bundled:
 
-Slight path change for new project root
+best.pt - Vehicle detection
 
-No functional changes.
+lpr.pt - License plate detection
 
-4. Database File (detections.db)
+Both are used in real-time inside realtime_detect.py.
 
-Totally different from v1:
+5. DATABASE FILE
 
-New user management system
+detections.db contains:
 
-New snapshot system
+users table
 
-Old v1 tables (detection_log, captured_screenshots) no longer exist.
+snapshots table
 
-5. YOLO Model
+User credentials + snapshot metadata are stored here.
 
-v1 used TensorFlow Keras .keras
+6. OTHER DIRECTORIES
+number_plate/images
 
-v2 uses Ultralytics YOLOv8 .pt model
+Intended to store recognized plate data (currently empty).
 
-Faster
+snapshots/
 
-More modern
+Stores images saved via Save Snapshot button.
 
-Supports real-time annotation
+detections/
 
-Major architectural upgrade.
+Empty placeholder, possibly for future enhancements.
 
-6. Snapshot System
-v1:
+7. OVERALL FUNCTIONALITY SUMMARY
 
-Saved image + DB record
+V3 is a fully working desktop application capable of:
 
-Log tab showed captures
+User authentication
 
-v2:
+Real-time vehicle detection
 
-Saves image to /snapshots/
+Real-time license plate detection
 
-Does NOT store data in UI
+Saving annotated snapshots
 
-Uses a simple filesystem approach
+Displaying registered users
 
-Only the main window can open the folder
+Running smoothly at stable FPS
 
-7. UI Architecture
-v1:
+Auto-exporting full project report
 
-Everything inside one file, main.py
-
-Basic PyQt5 tabs
-
-v2:
-
-Login Window
-
-Main Dashboard
-
-Detection Window
-
-All separated in modules
-
-Clean, multi-window UX
-
-Dark mode themes everywhere
-
-Frameless custom title bar in detection window
-
-Much more professional UI.
-
-8. Requirements
-
-requirements.txt added
-
-Likely includes: PyQt5, ultralytics, opencv-python, etc.
-
-(Not shown, but file exists.)
-
-9. Issues / Weaknesses Noted in v2
-
-(All details included.)
-
-utils.py is corrupted (RTF string)
-
-Password stored in plain text
-
-YOLO model path is absolute, not relative
-
-Camera URL hardcoded
-
-Snapshots are not written to database
-
-Users list visible to all users
-
-No profile-level permissions
-
-No detection history viewer (unlike v1)
-
-No way to change camera source in UI
-
-realtime_detect.py runs in a separate process, no IPC
-
-10. Summary Sentence (One-Line Overview)
-
-v2 transforms v1’s single-file TensorFlow GUI into a modular multi-window YOLOv8-based application with authentication, a dashboard, a custom frameless detection UI, a redesigned SQLite schema, and improved UI styling, while also introducing new snapshot handling, user management, and separation of components.
+The system is modular, UI-polished, and models run efficiently.

@@ -1,12 +1,6 @@
 import os
 
 # ============================================
-# FOLDERS TO SKIP COMPLETELY
-# ============================================
-
-SKIP_FOLDERS = ["train", "test"]
-
-# ============================================
 # GENERATE DIRECTORY TREE DIAGRAM
 # ============================================
 
@@ -25,15 +19,9 @@ def generate_tree(root_path, prefix="", output_lines=None):
         item_path = os.path.join(root_path, item)
         connector = "└── " if index == entries_count - 1 else "├── "
 
-        # Skip unwanted dataset directories
-        if os.path.isdir(item_path) and item.lower() in SKIP_FOLDERS:
-            output_lines.append(prefix + connector + item + "  [SKIPPED]")
-            continue
-
         line = prefix + connector + item
         output_lines.append(line)
 
-        # Recurse into subdirectories
         if os.path.isdir(item_path):
             extension_prefix = "    " if index == entries_count - 1 else "│   "
             generate_tree(item_path, prefix + extension_prefix, output_lines)
@@ -67,10 +55,6 @@ def export_all(root_path, final_output_file):
 
         # 2. Write all .py files
         for root, dirs, files in os.walk(root_path, topdown=True):
-
-            # Remove skipped folders from traversal
-            dirs[:] = [d for d in dirs if d.lower() not in SKIP_FOLDERS]
-
             for file in files:
                 if file.endswith(".py"):
                     file_path = os.path.join(root, file)
@@ -85,12 +69,14 @@ def export_all(root_path, final_output_file):
                     except:
                         outfile.write("[ERROR READING FILE]\n")
 
+
 # ============================================
 # MAIN
 # ============================================
 
 if __name__ == "__main__":
-    root = r"E:\Export to Git\vehicle-system"
+    root = r"E:\Project_20_11_2025(v3)\Code_and_Files\YOLO_Realtime"
+
     final_output = os.path.join(root, "PROJECT_EXPORT.txt")
 
     print("Generating project export...\n")

@@ -12,7 +12,9 @@ class LoginWindow(QWidget):
         super().__init__()
         self.db = DatabaseHelper()
         self.setWindowTitle("Login - Vehicle Detection System")
-        self.setGeometry(500, 300, 400, 250)
+
+        # 🔹 Medium-sized window for better readability
+        self.setGeometry(500, 250, 500, 350)
 
         self.setStyleSheet(self.dark_mode_style())
         self.initUI()
@@ -41,6 +43,10 @@ class LoginWindow(QWidget):
         layout.addWidget(self.password)
         layout.addWidget(self.login_btn)
         layout.addWidget(self.register_btn)
+
+        # 🔹 Add some breathing room around elements
+        layout.setContentsMargins(50, 30, 50, 30)
+        layout.setSpacing(15)
 
         self.setLayout(layout)
 
@@ -102,9 +108,10 @@ class LoginWindow(QWidget):
         }
         QLabel {
             color: white;
+            font-size: 16px;
+            font-weight: bold;
         }
         """
-
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
