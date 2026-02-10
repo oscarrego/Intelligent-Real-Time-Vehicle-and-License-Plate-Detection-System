@@ -43,7 +43,7 @@ class VehicleDetectionApp(QWidget):
         self.plate_model = YOLO(plate_model_path)
 
         # Camera source (DroidCam)
-        self.camera_url = "http://192.168.29.184:4747/video"
+        self.camera_url = "http://xxx.xxx.xx.xxx:xxxx/video"
         self.cap = None
 
         # FPS / timing
