@@ -1,12 +1,13 @@
-# app/settings_window.py
+# app/settings_window.py (PyQt6 version)
 
 import os
 from pathlib import Path
-from PyQt5.QtWidgets import (
+
+from PyQt6.QtWidgets import (
     QWidget, QLabel, QLineEdit, QVBoxLayout, QHBoxLayout,
     QPushButton, QMessageBox, QFileDialog, QComboBox
 )
-from PyQt5.QtCore import Qt
+from PyQt6.QtCore import Qt
 
 from src.settings_manager import load_settings, save_settings
 from src.config import BASE_DIR, MODELS_DIR
@@ -19,6 +20,18 @@ class SettingsWindow(QWidget):
 
         self.setWindowTitle("Application Settings")
         self.setGeometry(450, 250, 480, 300)
+
+        # ------------------------------------------------------
+        # APPLY WINDOWS 11 MICA + ROUNDED CORNERS + TITLEBAR
+        # ------------------------------------------------------
+        try:
+            from src.win_effects import apply_win11_effects
+            from src.settings_manager import get_setting
+
+            theme = get_setting("theme", "dark").upper()
+            apply_win11_effects(int(self.winId()), dark=(theme == "DARK"))
+        except:
+            pass
 
         # Load settings.json
         self.settings = load_settings()
@@ -112,14 +125,20 @@ class SettingsWindow(QWidget):
     # -------------------------------------------------------------
     def browse_vehicle(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select Vehicle Model", str(MODELS_DIR), "Model Files (*.pt)"
+            self,
+            "Select Vehicle Model",
+            str(MODELS_DIR),
+            "Model Files (*.pt)"
         )
         if path:
             self.vehicle_model_input.setText(path)
 
     def browse_plate(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select Plate Model", str(MODELS_DIR), "Model Files (*.pt)"
+            self,
+            "Select Plate Model",
+            str(MODELS_DIR),
+            "Model Files (*.pt)"
         )
         if path:
             self.plate_model_input.setText(path)
@@ -131,11 +150,9 @@ class SettingsWindow(QWidget):
         """Return an absolute path for validation."""
         p = Path(path_str)
 
-        # Case 1: absolute path → use directly
         if p.is_absolute():
             return p
 
-        # Case 2: short relative path → prepend MODELS_DIR
         return MODELS_DIR / p
 
     def validate_model_path(self, path_str):
@@ -144,7 +161,8 @@ class SettingsWindow(QWidget):
 
         if not full_path.exists():
             QMessageBox.warning(
-                self, "Invalid Model Path",
+                self,
+                "Invalid Model Path",
                 f"File does not exist:\n{full_path}"
             )
             return False
@@ -167,13 +185,11 @@ class SettingsWindow(QWidget):
         v_path = self.vehicle_model_input.text().strip()
         p_path = self.plate_model_input.text().strip()
 
-        # Validate resolved paths
         if not self.validate_model_path(v_path):
             return
         if not self.validate_model_path(p_path):
             return
 
-        # Convert absolute → relative (if inside models/)
         v_abs = self.resolve_model_path(v_path)
         p_abs = self.resolve_model_path(p_path)
 
@@ -183,7 +199,6 @@ class SettingsWindow(QWidget):
         if str(p_abs).startswith(str(MODELS_DIR)):
             p_path = os.path.relpath(p_abs, MODELS_DIR)
 
-        # Build final JSON
         data = {
             "camera_url": self.camera_input.text().strip(),
             "theme": self.theme_combo.currentText().upper(),
@@ -195,7 +210,8 @@ class SettingsWindow(QWidget):
         save_settings(data)
 
         QMessageBox.information(
-            self, "Saved",
+            self,
+            "Saved",
             "Settings saved successfully.\nRestart required."
         )
 

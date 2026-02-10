@@ -1,8 +1,9 @@
-# src/svg_icon.py
+# src/svg_icon.py (PyQt6 version)
 
-from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor
-from PyQt5.QtSvg import QSvgRenderer
-from PyQt5.QtCore import Qt, QSize
+from PyQt6.QtGui import QIcon, QPixmap, QPainter, QColor
+from PyQt6.QtSvg import QSvgRenderer
+from PyQt6.QtCore import Qt, QSize
+
 
 def load_svg_tinted(path, size=24, color="#FFFFFF"):
     """
@@ -13,22 +14,27 @@ def load_svg_tinted(path, size=24, color="#FFFFFF"):
         return QIcon()
 
     renderer = QSvgRenderer(str(path))
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.transparent)
 
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    # Render SVG to pixmap
     painter = QPainter(pixmap)
     renderer.render(painter)
     painter.end()
 
-    # tint the pixmap
+    # Tint the rendered pixmap
     tinted = QPixmap(pixmap.size())
-    tinted.fill(Qt.transparent)
+    tinted.fill(Qt.GlobalColor.transparent)
 
     painter = QPainter(tinted)
-    painter.setCompositionMode(QPainter.CompositionMode_Source)
+
+    # First draw the original pixmap
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
     painter.drawPixmap(0, 0, pixmap)
 
-    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    # Now apply tint color
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
     painter.fillRect(tinted.rect(), QColor(color))
     painter.end()
 

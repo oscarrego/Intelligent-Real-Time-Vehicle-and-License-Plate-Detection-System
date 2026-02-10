@@ -11,7 +11,7 @@ DEFAULT_SETTINGS = {
     "ocr_enabled": True,
 
     "vehicle_model_path": "vehicle_yolov8s_best_v2.pt",
-    "plate_model_path": "license_plate_recognition_v1.pt",
+    "plate_model_path": "customlpr.pt",
 
     "ocr_confidence": 0.5,
     "max_vehicle_det": 15,

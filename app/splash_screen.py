@@ -1,119 +1,119 @@
-# app/splash_screen.py
+# app/splash_screen.py (PyQt6 version)
 
-from PyQt5.QtWidgets import QWidget, QLabel, QVBoxLayout, QProgressBar
-from PyQt5.QtGui import QMovie, QFont, QColor, QPalette
-from PyQt5.QtCore import Qt, QTimer, pyqtSlot
+import os
+# Force Qt to render true font sizes (prevents auto-downscaling)
+os.environ["QT_FONT_DPI"] = "96"
+os.environ["QT_SCALE_FACTOR"] = "1"
+
+from PyQt6.QtWidgets import (
+    QWidget, QLabel, QProgressBar, QGraphicsDropShadowEffect
+)
+from PyQt6.QtGui import (
+    QPixmap, QFont, QColor, QPainter, QLinearGradient
+)
+from PyQt6.QtCore import (
+    Qt, QTimer, pyqtSlot
+)
 
 
-class AnimatedSplash(QWidget):
-    def __init__(self, gif_path, duration=5000):
+class VisionSplash(QWidget):
+    def __init__(self, bg_image: QPixmap, duration=5000, version="7.1"):
         super().__init__()
 
-        self.setFixedSize(520, 350)
+        print(">>> VisionSplash LOADED <<<")
+
+        self.setFixedSize(1280, 550)
         self.setWindowFlags(
-            Qt.FramelessWindowHint |
-            Qt.SplashScreen |
-            Qt.WindowStaysOnTopHint
+            Qt.WindowType.FramelessWindowHint |
+            Qt.WindowType.SplashScreen |
+            Qt.WindowType.WindowStaysOnTopHint
         )
 
-        # Dark background
-        palette = QPalette()
-        palette.setColor(QPalette.Window, QColor("#121212"))
-        self.setPalette(palette)
-        self.setAutoFillBackground(True)
+        self.bg_image = bg_image
+        self.version = version
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 20, 0, 20)
-        layout.setSpacing(8)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
-        # --------------------------------------------------
-        # GIF Animation
-        # --------------------------------------------------
-        self.gif_label = QLabel()
-        self.gif_label.setAlignment(Qt.AlignCenter)
+        # --------------------------------------------------------
+        # STATUS TEXT
+        # --------------------------------------------------------
+        self.status_label = QLabel("Starting system…", self)
+        self.status_label.setFont(QFont("Segoe UI", 12))
+        self.status_label.setStyleSheet("color: #DDDDDD;")
+        self.status_label.move(90, 420)
 
-        movie = QMovie(gif_path)
-        self.gif_label.setMovie(movie)
-        movie.start()
-
-        layout.addWidget(self.gif_label)
-
-        # --------------------------------------------------
-        # Title
-        # --------------------------------------------------
-        self.title = QLabel("Ocean Drive")
-        self.title.setFont(QFont("Segoe UI", 22, QFont.Bold))
-        self.title.setStyleSheet("color: white;")
-        self.title.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.title)
-
-        # --------------------------------------------------
-        # Copyright
-        # --------------------------------------------------
-        self.copyright = QLabel("© 2025 Oscar")
-        self.copyright.setFont(QFont("Segoe UI", 11))
-        self.copyright.setStyleSheet("color: white;")
-        self.copyright.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.copyright)
-
-        # --------------------------------------------------
-        # Loading Text (Changes during boot)
-        # --------------------------------------------------
-        self.status_label = QLabel("Starting…")
-        self.status_label.setFont(QFont("Segoe UI", 11))
-        self.status_label.setStyleSheet("color: white;")
-        self.status_label.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.status_label)
-
-        # --------------------------------------------------
-        # Progress Bar
-        # --------------------------------------------------
-        self.progress_bar = QProgressBar()
+        # --------------------------------------------------------
+        # PROGRESS BAR
+        # --------------------------------------------------------
+        self.progress_bar = QProgressBar(self)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setFixedWidth(360)
-        self.progress_bar.setAlignment(Qt.AlignCenter)
-
+        self.progress_bar.move(90, 450)
         self.progress_bar.setStyleSheet("""
             QProgressBar {
-                background-color: #222;
-                border: 1px solid #555;
+                background-color: rgba(255,255,255,0.2);
+                border: 1px solid rgba(255,255,255,0.25);
                 color: white;
                 height: 14px;
-                text-align: center;
-                border-radius: 3px;
+                border-radius: 4px;
             }
             QProgressBar::chunk {
-                background-color: #00bfff;
-                border-radius: 3px;
+                background-color: #00BFFF;
+                border-radius: 4px;
             }
         """)
 
-        # Center align the progress bar
-        bar_container = QWidget()
-        bar_layout = QVBoxLayout(bar_container)
-        bar_layout.addWidget(self.progress_bar, alignment=Qt.AlignCenter)
-        bar_layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(bar_container)
+        # --------------------------------------------------------
+        # COPYRIGHT FOOTER
+        # --------------------------------------------------------
+        self.footer = QLabel("© 2025 Desync. Developed by Oscar. All rights reserved.", self)
+        self.footer.setFont(QFont("Segoe UI", 10))
+        self.footer.setStyleSheet("color: #AAAAAA;")
+        self.footer.move(90, 480)
 
-        # Auto-close failsafe
+        # --------------------------------------------------------
+        # AUTO-CLOSE TIMER
+        # --------------------------------------------------------
         self.timer = QTimer(self)
-        self.timer.timeout.connect(self.force_close)
+        self.timer.timeout.connect(self.close)
         self.timer.start(duration)
 
-    # --------------------------------------------------
-    # Called from run.py — Updates Splash Progress
-    # --------------------------------------------------
+    # --------------------------------------------------------
+    # CUSTOM PAINT EVENT
+    # --------------------------------------------------------
+    def paintEvent(self, event):
+        painter = QPainter(self)
+
+        # Background image (scaled)
+        pix = self.bg_image.scaled(
+            self.size(),
+            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+            Qt.TransformationMode.SmoothTransformation
+        )
+        painter.drawPixmap(0, 0, pix)
+
+        # LEFT GRADIENT
+        grad = QLinearGradient(0, 0, 600, 0)
+        grad.setColorAt(0, QColor(0, 0, 0, 230))
+        grad.setColorAt(1, QColor(0, 0, 0, 0))
+        painter.fillRect(0, 0, 600, self.height(), grad)
+
+        # Right watermark text
+        painter.setPen(QColor(255, 255, 255, 110))
+        painter.setFont(QFont("Segoe UI", 22))
+        painter.drawText(
+            self.width() - 300,
+            self.height() - 40,
+            "Blackmagic Vision"
+        )
+
+    # --------------------------------------------------------
+    # PROGRESS UPDATER
+    # --------------------------------------------------------
     @pyqtSlot(int, str)
     def update_progress(self, value, text):
         self.progress_bar.setValue(value)
         self.status_label.setText(text)
-
         if value >= 100:
             self.close()
-
-    # --------------------------------------------------
-    # Failsafe close after duration
-    # --------------------------------------------------
-    def force_close(self):
-        self.close()

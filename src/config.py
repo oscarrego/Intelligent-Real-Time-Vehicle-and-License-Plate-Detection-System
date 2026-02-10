@@ -53,7 +53,7 @@ VEHICLE_MODEL_PATH = resolve_model_path(
 
 PLATE_MODEL_PATH = resolve_model_path(
     get_setting("plate_model_path", ""),
-    "license_plate_recognition_v1.pt"
+    "customlpr.pt"
 )
 
 
@@ -87,7 +87,7 @@ TIMER_INTERVAL_MS = int(1000 / TARGET_FPS)
 # ---------------------------------------------------------
 # OCR SETTINGS (always ON)
 # ---------------------------------------------------------
-OCR_ENABLED = True   # detect_window controls it; not user-configurable anymore
+OCR_ENABLED = False   # detect_window controls it; not user-configurable anymore
 OCR_CONF_THRESHOLD = get_setting("ocr_confidence", 0.50)
 
 OCR_MIN_W = get_setting("ocr_min_width", 30)

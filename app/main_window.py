@@ -1,17 +1,18 @@
-# app/main_window.py
+# app/main_window.py (PyQt6 - Mica Enabled Main Window)
 
 import sys
 import os
-from PyQt5.QtWidgets import (
+from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QPushButton, QVBoxLayout, QWidget,
     QMessageBox, QFileDialog
 )
-from PyQt5.QtCore import Qt, QSize
+from PyQt6.QtCore import Qt, QSize
 
 from app.detect_window import DetectWindow
 from app.history_window import HistoryWindow
 from app.settings_window import SettingsWindow
 
+from src.windows_mica import apply_mica   # <<< REQUIRED FOR MICA
 from src import theme_manager
 from src.config import (
     BASE_DIR,
@@ -19,7 +20,6 @@ from src.config import (
     PLATE_MODEL_PATH
 )
 from src.svg_icon import load_svg_tinted
-
 
 # -----------------------------------------------------------
 ICONS_DIR = BASE_DIR / "assets" / "icons"
@@ -37,6 +37,11 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle("Control Center")
         self.setGeometry(400, 200, 600, 500)
+
+        # Fixed window size
+        self.setFixedSize(600, 500)
+        # Keep native Windows title bar (Mica applies to non-client area)
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowMaximizeButtonHint)
 
         self.detect_window = None
         self.history_window = None
@@ -57,10 +62,11 @@ class MainWindow(QMainWindow):
             self.settings_btn,
         ):
             btn.setMinimumHeight(48)
-            btn.setCursor(Qt.PointingHandCursor)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
+            btn.setFixedWidth(350)
 
-        # Actions
+        # Button actions
         self.start_btn.clicked.connect(self.open_detection_window)
         self.snapshot_btn.clicked.connect(self.open_snapshots)
         self.history_btn.clicked.connect(self.open_history)
@@ -80,6 +86,21 @@ class MainWindow(QMainWindow):
         self.reload_icons_for_theme()
 
     # -----------------------------------------------------------
+    def showEvent(self, event):
+        """
+        APPLY MICA AFTER WINDOW IS CREATED AND VISIBLE
+        """
+        super().showEvent(event)
+
+        hwnd = int(self.winId())
+
+        apply_mica(
+            hwnd,
+            dark_mode=(theme_manager.current_theme == "DARK"),
+            mica_alt=False
+        )
+
+    # -----------------------------------------------------------
     def center_window(self):
         qr = self.frameGeometry()
         cp = self.screen().availableGeometry().center()
@@ -96,18 +117,41 @@ class MainWindow(QMainWindow):
             self.history_btn,
             self.settings_btn,
         ):
-            layout.addWidget(btn)
+            layout.addWidget(btn, alignment=Qt.AlignmentFlag.AlignHCenter)
 
         layout.setContentsMargins(70, 40, 70, 40)
         layout.setSpacing(16)
 
+        # -----------------------------------------------
+        # TRANSLUCENT MAIN CONTAINER (Mica shows behind)
+        # -----------------------------------------------
         container = QWidget()
         container.setLayout(layout)
-        self.setCentralWidget(container)
+
+        if theme_manager.current_theme == "LIGHT":
+            # Light theme → White translucent
+            container.setStyleSheet("""
+                background-color: rgba(255,255,255,0.72);
+                border-radius: 12px;
+            """)
+        else:
+            # Dark theme → Dark translucent
+            container.setStyleSheet("""
+                background-color: rgba(25,25,25,0.55);
+                border-radius: 12px;
+            """)
+
+        # Wrapper adds padding around main card
+        wrapper = QWidget()
+        wrapper_layout = QVBoxLayout(wrapper)
+        wrapper_layout.setContentsMargins(12, 12, 12, 12)
+        wrapper_layout.addWidget(container)
+        wrapper.setStyleSheet("background: transparent;")
+
+        self.setCentralWidget(wrapper)
 
     # -----------------------------------------------------------
     def reload_icons_for_theme(self):
-        """Reload icons when theme changes."""
         color = "#000000" if theme_manager.current_theme == "LIGHT" else "#FFFFFF"
 
         icons = {
@@ -123,7 +167,7 @@ class MainWindow(QMainWindow):
             except:
                 pass
 
-        # Update open windows
+        # Refresh child windows' icons
         for win in (self.detect_window, self.history_window):
             if win and hasattr(win, "update_icons"):
                 win.update_icons()
@@ -149,12 +193,11 @@ class MainWindow(QMainWindow):
             self,
             "Missing Model File",
             msg,
-            QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
-            QMessageBox.Yes
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Yes
         )
 
-        # YES → pick model manually
-        if reply == QMessageBox.Yes:
+        if reply == QMessageBox.StandardButton.Yes:
             fname, _ = QFileDialog.getOpenFileName(
                 self,
                 "Select Model File",
@@ -165,8 +208,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(self, "Saved", "Update model path in Settings.")
                 return False
 
-        # NO → open settings window
-        if reply == QMessageBox.No:
+        if reply == QMessageBox.StandardButton.No:
             self.open_settings()
             return False
 
@@ -183,10 +225,7 @@ class MainWindow(QMainWindow):
             self.detect_window.activateWindow()
             return
 
-        self.detect_window = DetectWindow(
-            detector=self.detector,
-            database=self.database
-        )
+        self.detect_window = DetectWindow(detector=self.detector, database=self.database)
         self.detect_window.destroyed.connect(self.on_detect_window_closed)
 
         self.detect_window.show()
@@ -227,13 +266,33 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to open folder:\n{e}")
 
+    # -----------------------------------------------------------
+    def closeEvent(self, event):
+        try:
+            if self.detect_window:
+                self.detect_window.close()
 
+            if self.history_window:
+                self.history_window.close()
+
+            if self.settings_window:
+                self.settings_window.close()
+
+            if self.database:
+                self.database.close()
+
+        except:
+            pass
+
+        super().closeEvent(event)
+
+
+# -----------------------------------------------------------
+# Local Test Mode
 # -----------------------------------------------------------
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     theme_manager.apply_theme(app, "DARK")
-
     win = MainWindow()
     win.show()
-
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
