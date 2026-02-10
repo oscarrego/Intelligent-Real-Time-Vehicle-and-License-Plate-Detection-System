@@ -4,15 +4,21 @@ import sys
 import os
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QPushButton, QVBoxLayout, QWidget,
-    QMessageBox
+    QMessageBox, QFileDialog
 )
 from PyQt5.QtCore import Qt, QSize
 
 from app.detect_window import DetectWindow
 from app.history_window import HistoryWindow
+from app.settings_window import SettingsWindow
+
 from src import theme_manager
-from src.config import BASE_DIR
-from src.svg_icon import load_svg_tinted   # THEME-AWARE SVG LOADER
+from src.config import (
+    BASE_DIR,
+    VEHICLE_MODEL_PATH,
+    PLATE_MODEL_PATH
+)
+from src.svg_icon import load_svg_tinted
 
 
 # -----------------------------------------------------------
@@ -22,45 +28,48 @@ ICON_SIZE = 20
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+
+    def __init__(self, detector=None, database=None):
         super().__init__()
 
-        self.setWindowTitle("Vehicle Detection System")
-        self.setGeometry(400, 200, 600, 480)
+        self.detector = detector
+        self.database = database
+
+        self.setWindowTitle("Control Center")
+        self.setGeometry(400, 200, 600, 500)
 
         self.detect_window = None
         self.history_window = None
+        self.settings_window = None
 
-        # Buttons
-        self.start_btn = QPushButton(" Start Detection")
-        self.snapshot_btn = QPushButton(" Open Snapshots")
-        self.history_btn = QPushButton(" View Plate History")
-        self.theme_btn = QPushButton("")  # Text updated by theme
+        # ---------------------------------------------------
+        # BUTTONS
+        # ---------------------------------------------------
+        self.start_btn = QPushButton(" Launch Analyzer")
+        self.snapshot_btn = QPushButton(" Open Media Vault")
+        self.history_btn = QPushButton(" Analytics & Records")
+        self.settings_btn = QPushButton(" Settings")
 
         for btn in (
             self.start_btn,
             self.snapshot_btn,
             self.history_btn,
-            self.theme_btn,
+            self.settings_btn,
         ):
             btn.setMinimumHeight(48)
             btn.setCursor(Qt.PointingHandCursor)
             btn.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
 
-        # Button Actions
+        # Actions
         self.start_btn.clicked.connect(self.open_detection_window)
         self.snapshot_btn.clicked.connect(self.open_snapshots)
         self.history_btn.clicked.connect(self.open_history)
-        self.theme_btn.clicked.connect(self.toggle_theme)
+        self.settings_btn.clicked.connect(self.open_settings)
 
         self.initUI()
-
-        # -----------------------------------------------------------
-        # CENTER WINDOW ON SCREEN
-        # -----------------------------------------------------------
         self.center_window()
 
-        # Register for theme updates
+        # Theme dispatcher
         try:
             if hasattr(theme_manager, "dispatcher"):
                 theme_manager.dispatcher.theme_changed.connect(self.reload_icons_for_theme)
@@ -72,7 +81,6 @@ class MainWindow(QMainWindow):
 
     # -----------------------------------------------------------
     def center_window(self):
-        """Center the main window on the screen."""
         qr = self.frameGeometry()
         cp = self.screen().availableGeometry().center()
         qr.moveCenter(cp)
@@ -86,7 +94,7 @@ class MainWindow(QMainWindow):
             self.start_btn,
             self.snapshot_btn,
             self.history_btn,
-            self.theme_btn,
+            self.settings_btn,
         ):
             layout.addWidget(btn)
 
@@ -95,77 +103,90 @@ class MainWindow(QMainWindow):
 
         container = QWidget()
         container.setLayout(layout)
-
         self.setCentralWidget(container)
 
     # -----------------------------------------------------------
     def reload_icons_for_theme(self):
-        """Reload icons based on current theme."""
+        """Reload icons when theme changes."""
         color = "#000000" if theme_manager.current_theme == "LIGHT" else "#FFFFFF"
 
-        play_icon = ICONS_DIR / "play-circle.svg"
-        camera_icon = ICONS_DIR / "camera.svg"
-        history_icon = ICONS_DIR / "history.svg"
-        sun_icon = ICONS_DIR / "sun.svg"
-        moon_icon = ICONS_DIR / "moon.svg"
+        icons = {
+            self.start_btn: "play-circle.svg",
+            self.snapshot_btn: "camera.svg",
+            self.history_btn: "history.svg",
+            self.settings_btn: "settings.svg",
+        }
 
-        # Load icons safely
-        try: self.start_btn.setIcon(load_svg_tinted(play_icon, ICON_SIZE, color))
-        except: pass
+        for btn, fname in icons.items():
+            try:
+                btn.setIcon(load_svg_tinted(ICONS_DIR / fname, ICON_SIZE, color))
+            except:
+                pass
 
-        try: self.snapshot_btn.setIcon(load_svg_tinted(camera_icon, ICON_SIZE, color))
-        except: pass
-
-        try: self.history_btn.setIcon(load_svg_tinted(history_icon, ICON_SIZE, color))
-        except: pass
-
-        # Theme button
-        try:
-            if theme_manager.current_theme == "DARK":
-                self.theme_btn.setText(" Light Mode")
-                self.theme_btn.setIcon(load_svg_tinted(sun_icon, ICON_SIZE, color))
-            else:
-                self.theme_btn.setText(" Dark Mode")
-                self.theme_btn.setIcon(load_svg_tinted(moon_icon, ICON_SIZE, color))
-        except:
-            pass
-
-        # Update DetectWindow icons if open
-        if self.detect_window is not None and hasattr(self.detect_window, "update_icons"):
-            self.detect_window.update_icons()
-
-        # Update HistoryWindow icons if open
-        if self.history_window is not None and hasattr(self.history_window, "update_icons"):
-            self.history_window.update_icons()
+        # Update open windows
+        for win in (self.detect_window, self.history_window):
+            if win and hasattr(win, "update_icons"):
+                win.update_icons()
 
     # -----------------------------------------------------------
-    def toggle_theme(self):
-        """Switch between light/dark mode."""
-        app = QApplication.instance()
+    def verify_models_exist(self):
+        missing = []
+        if not VEHICLE_MODEL_PATH.exists():
+            missing.append(("Vehicle Model", VEHICLE_MODEL_PATH))
+        if not PLATE_MODEL_PATH.exists():
+            missing.append(("Plate Model", PLATE_MODEL_PATH))
 
-        if theme_manager.current_theme == "DARK":
-            theme_manager.apply_theme(app, "LIGHT")
-        else:
-            theme_manager.apply_theme(app, "DARK")
+        if not missing:
+            return True
 
-        self.reload_icons_for_theme()
+        msg = "The following required model files are missing:\n\n"
+        for name, p in missing:
+            msg += f"• {name}: {p}\n"
+
+        msg += "\nSelect an option:"
+
+        reply = QMessageBox.question(
+            self,
+            "Missing Model File",
+            msg,
+            QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel,
+            QMessageBox.Yes
+        )
+
+        # YES → pick model manually
+        if reply == QMessageBox.Yes:
+            fname, _ = QFileDialog.getOpenFileName(
+                self,
+                "Select Model File",
+                str(BASE_DIR),
+                "Model files (*.pt)"
+            )
+            if fname:
+                QMessageBox.information(self, "Saved", "Update model path in Settings.")
+                return False
+
+        # NO → open settings window
+        if reply == QMessageBox.No:
+            self.open_settings()
+            return False
+
+        return False
 
     # -----------------------------------------------------------
     def open_detection_window(self):
-        """Open the detection window safely without duplicates."""
+        if not self.verify_models_exist():
+            return
 
-        # If already exists, reopen it normally
         if self.detect_window is not None:
             self.detect_window.show()
             self.detect_window.raise_()
             self.detect_window.activateWindow()
-            self.detect_window.update_icons()
             return
 
-        # Create new instance
-        self.detect_window = DetectWindow()
-
-        # When closed → reset reference
+        self.detect_window = DetectWindow(
+            detector=self.detector,
+            database=self.database
+        )
         self.detect_window.destroyed.connect(self.on_detect_window_closed)
 
         self.detect_window.show()
@@ -173,14 +194,25 @@ class MainWindow(QMainWindow):
         self.detect_window.activateWindow()
 
     def on_detect_window_closed(self):
-        """Called when DetectWindow is destroyed."""
         self.detect_window = None
 
     # -----------------------------------------------------------
     def open_history(self):
-        """Open history window (always new for safe refresh)."""
-        self.history_window = HistoryWindow()
+        self.history_window = HistoryWindow(database=self.database)
         self.history_window.show()
+
+    # -----------------------------------------------------------
+    def open_settings(self):
+        if self.settings_window is None:
+            self.settings_window = SettingsWindow()
+            self.settings_window.destroyed.connect(self.on_settings_closed)
+
+        self.settings_window.show()
+        self.settings_window.raise_()
+        self.settings_window.activateWindow()
+
+    def on_settings_closed(self):
+        self.settings_window = None
 
     # -----------------------------------------------------------
     def open_snapshots(self):

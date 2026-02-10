@@ -1,0 +1,16 @@
+{
+  "camera_url": "http://xxx.xxx.xx.xxx:xxxx/video",
+  "theme": "dark",
+  "target_fps": 20,
+  "ocr_enabled": true,
+
+  "vehicle_model_path": "vehicle_yolov8s_best_v2.pt",
+  "plate_model_path": "license_plate_recognition_v1.pt",
+
+  "ocr_confidence": 0.5,
+
+  "max_vehicle_det": 15,
+  "conf_threshold": 0.25,
+  "iou_threshold": 0.45,
+  "infer_size": 640
+}

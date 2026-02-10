@@ -1,8 +1,13 @@
 """
 Material UI themed stylesheet manager with theme change broadcasting.
+Now fully integrated with settings.json.
 """
 
 from PyQt5.QtCore import Qt, QObject, pyqtSignal
+
+# NEW: Load & Save JSON Settings
+from src.settings_manager import settings, save_settings
+
 
 # ---------------------------------------------------------
 # THEME SIGNAL DISPATCHER
@@ -14,6 +19,7 @@ dispatcher = _ThemeDispatcher()
 
 # Widgets that want theme updates
 _registered_widgets = []
+
 
 def register_widget(widget):
     """
@@ -27,9 +33,10 @@ def register_widget(widget):
 
 
 # ---------------------------------------------------------
-# CURRENT THEME
+# CURRENT THEME (Loaded from settings.json)
 # ---------------------------------------------------------
-current_theme = "DARK"
+current_theme = settings.get("theme", "DARK").upper()
+
 
 # ---------------------------------------------------------
 # MATERIAL LIGHT THEME
@@ -76,6 +83,7 @@ QHeaderView::section {
 }
 """
 
+
 # ---------------------------------------------------------
 # MATERIAL DARK THEME
 # ---------------------------------------------------------
@@ -121,10 +129,16 @@ QHeaderView::section {
 }
 """
 
+
 # ---------------------------------------------------------
-# APPLY THEME + BROADCAST
+# APPLY THEME + BROADCAST + SAVE TO JSON
 # ---------------------------------------------------------
 def apply_theme(app, theme="DARK"):
+    """
+    Apply dark/light theme, update global theme,
+    broadcast signal, update all registered widgets,
+    AND persist selection to settings.json.
+    """
     global current_theme
     theme = theme.upper()
 
@@ -133,16 +147,19 @@ def apply_theme(app, theme="DARK"):
 
     current_theme = theme
 
-    # Set stylesheet
+    # Save to settings.json
+    settings["theme"] = theme
+    save_settings(settings)
+
+    # Apply stylesheet
     if theme == "LIGHT":
         app.setStyleSheet(LIGHT_THEME)
     else:
         app.setStyleSheet(DARK_THEME)
 
-    # Notify ALL windows
+    # Notify UI components
     dispatcher.theme_changed.emit(theme)
 
-    # Also call update_theme() on any registered widget
     for w in _registered_widgets:
         if hasattr(w, "update_theme"):
             try:

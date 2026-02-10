@@ -12,10 +12,15 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtGui import QPixmap, QImage
 from PyQt5.QtCore import Qt, QSize, QDate
 
-from app.database import DatabaseHelper
 from app.image_viewer import ImageViewer
-from src.theme_manager import get_table_style, get_widget_style, current_theme
-from src.icon_loader import load_icon   # THEME-AWARE ICON LOADER
+from src.theme_manager import (
+    get_table_style,
+    get_widget_style,
+    current_theme,
+    register_widget,          # NEW
+    dispatcher                # NEW
+)
+from src.icon_loader import load_icon
 
 THUMB_SIZE = 80
 
@@ -46,13 +51,19 @@ class HistoryWindow(QWidget):
 
     ICON_SIZE = QSize(22, 22)
 
-    def __init__(self):
+    def __init__(self, database=None):
         super().__init__()
+
+        # Shared DB
+        if database is not None:
+            self.db = database
+        else:
+            from app.database import DatabaseHelper
+            self.db = DatabaseHelper()
 
         self.setWindowTitle("License Plate History — AutoVision Pro")
         self.setGeometry(300, 180, 1100, 650)
 
-        self.db = DatabaseHelper()
         self.all_rows = []
         self.filtered_rows = []
         self._viewer = None
@@ -62,9 +73,22 @@ class HistoryWindow(QWidget):
         self.load_all_rows()
         self.apply_filters_and_refresh()
 
+        # REGISTER FOR THEME UPDATES
+        register_widget(self)                    # NEW
+        try:
+            dispatcher.theme_changed.connect(self.update_theme)  # NEW
+        except:
+            pass
+
+    # -----------------------------------------------------------
+    def update_theme(self, *_):
+        """Apply theme styles when theme changes."""
+        self.table.setStyleSheet(get_table_style())
+        self.title_label.setStyleSheet("font-size:18px; font-weight:600; " + get_widget_style())
+        self.update_icons()                      # NEW
+
     # -----------------------------------------------------------
     def center_window(self):
-        """Center window on screen."""
         qr = self.frameGeometry()
         cp = self.screen().availableGeometry().center()
         qr.moveCenter(cp)
@@ -75,29 +99,27 @@ class HistoryWindow(QWidget):
         layout = QVBoxLayout(self)
 
         # Title
-        title = QLabel("License Plate Detection History")
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("font-size:18px; font-weight:600; " + get_widget_style())
-        layout.addWidget(title)
+        self.title_label = QLabel("License Plate Detection History")     # NEW (save reference)
+        self.title_label.setAlignment(Qt.AlignCenter)
+        self.title_label.setStyleSheet("font-size:18px; font-weight:600; " + get_widget_style())
+        layout.addWidget(self.title_label)
 
         # ---------------- Toolbar ----------------
         toolbar = QHBoxLayout()
 
-        # Search bar
+        # Search box
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("Search plate text...")
         self.search_input.textChanged.connect(self.on_filter_changed)
         toolbar.addWidget(self.search_input)
 
-        # Date selectors
+        # Date filter
         self.date_start = QDateEdit(calendarPopup=True)
         self.date_end = QDateEdit(calendarPopup=True)
         self.date_start.setDisplayFormat("yyyy-MM-dd")
         self.date_end.setDisplayFormat("yyyy-MM-dd")
-
         self.date_start.setDate(QDate(2000, 1, 1))
         self.date_end.setDate(QDate.currentDate())
-
         self.date_start.dateChanged.connect(self.on_filter_changed)
         self.date_end.dateChanged.connect(self.on_filter_changed)
 
@@ -114,14 +136,14 @@ class HistoryWindow(QWidget):
         self.type_combo.currentIndexChanged.connect(self.on_filter_changed)
         toolbar.addWidget(self.type_combo)
 
-        # Export CSV button (store ref)
+        # Export CSV
         self.export_btn = QPushButton("Export CSV")
         self.export_btn.setIcon(load_icon("download"))
         self.export_btn.setIconSize(self.ICON_SIZE)
         self.export_btn.clicked.connect(self.export_csv)
         toolbar.addWidget(self.export_btn)
 
-        # Delete button (store ref)
+        # Delete
         self.delete_btn = QPushButton("Delete Selected")
         self.delete_btn.setIcon(load_icon("trash-can"))
         self.delete_btn.setIconSize(self.ICON_SIZE)
@@ -134,31 +156,23 @@ class HistoryWindow(QWidget):
         self.table = QTableWidget()
         self.table.setColumnCount(8)
         self.table.setHorizontalHeaderLabels([
-            "Plate",
-            "Frame",
-            "Plate Text",
-            "Confidence",
-            "Vehicle Type",
-            "Track ID",
-            "Timestamp",
-            "ID"
+            "Plate", "Frame", "Plate Text", "Confidence",
+            "Vehicle Type", "Track ID", "Timestamp", "ID"
         ])
-
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setIconSize(QSize(THUMB_SIZE, THUMB_SIZE))
         self.table.verticalHeader().setDefaultSectionSize(THUMB_SIZE + 8)
         self.table.setColumnHidden(7, True)
+        self.table.setStyleSheet(get_table_style())
+        self.table.cellDoubleClicked.connect(self.on_row_double_click)
 
         header = self.table.horizontalHeader()
         for i in range(8):
-            if i == 2:  # Plate text column
+            if i == 2:
                 header.setSectionResizeMode(i, QHeaderView.Stretch)
             else:
                 header.setSectionResizeMode(i, QHeaderView.ResizeToContents)
-
-        self.table.setStyleSheet(get_table_style())
-        self.table.cellDoubleClicked.connect(self.on_row_double_click)
 
         layout.addWidget(self.table)
 
@@ -167,7 +181,7 @@ class HistoryWindow(QWidget):
         rows = self.db.get_history()
         self.all_rows = rows
 
-        # Initialize date bounds
+        # auto set date range
         dates = []
         for r in rows:
             try:
@@ -187,8 +201,8 @@ class HistoryWindow(QWidget):
     # -----------------------------------------------------------
     def apply_filters_and_refresh(self):
         q = (self.search_input.text() or "").upper().strip()
-        start_date = self.date_start.date().toPyDate()
-        end_date = self.date_end.date().toPyDate()
+        start = self.date_start.date().toPyDate()
+        end = self.date_end.date().toPyDate()
         vtype = self.type_combo.currentData()
 
         filtered = []
@@ -196,20 +210,17 @@ class HistoryWindow(QWidget):
         for r in self.all_rows:
             rec_id, track_id, plate_text, confidence, vehicle_class, timestamp, full_frame, plate_crop = r
 
-            # Text search
             if q and q not in (plate_text or "").upper():
                 continue
 
-            # Date filter
             try:
                 dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S").date()
             except:
                 continue
 
-            if not (start_date <= dt <= end_date):
+            if not (start <= dt <= end):
                 continue
 
-            # Vehicle type filter
             if vtype is not None and int(vehicle_class) != int(vtype):
                 continue
 
@@ -237,32 +248,20 @@ class HistoryWindow(QWidget):
             frame_lbl.setAlignment(Qt.AlignCenter)
             self.table.setCellWidget(row_i, 1, frame_lbl)
 
-            # Plate text
             self.table.setItem(row_i, 2, QTableWidgetItem(plate_text))
+            self.table.setItem(row_i, 3, QTableWidgetItem(f"{float(confidence):.2f}"))
 
-            # Confidence
-            try:
-                conf_val = float(confidence)
-            except:
-                conf_val = 0.0
-            self.table.setItem(row_i, 3, QTableWidgetItem(f"{conf_val:.2f}"))
-
-            # Vehicle type
             vname = VEHICLE_CLASS_MAP.get(int(vehicle_class), "UNKNOWN")
             self.table.setItem(row_i, 4, QTableWidgetItem(vname))
-
-            # Track ID
             self.table.setItem(row_i, 5, QTableWidgetItem(str(track_id)))
 
-            # Timestamp readable
             try:
                 dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
-                readable = dt.strftime("%Y-%m-%d %H:%M:%S")
+                formatted = dt.strftime("%Y-%m-%d %H:%M:%S")
             except:
-                readable = timestamp
-            self.table.setItem(row_i, 6, QTableWidgetItem(readable))
+                formatted = timestamp
+            self.table.setItem(row_i, 6, QTableWidgetItem(formatted))
 
-            # Hidden record ID
             self.table.setItem(row_i, 7, QTableWidgetItem(str(rec_id)))
 
     # -----------------------------------------------------------
