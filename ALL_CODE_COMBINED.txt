@@ -1,0 +1,2346 @@
+
+
+================================================================================
+FILE: .\collect_all_code.py
+================================================================================
+
+import os
+
+output_file = "ALL_CODE_COMBINED.txt"   # Final file
+
+with open(output_file, "w", encoding="utf-8") as outfile:
+    for root, dirs, files in os.walk(".", topdown=True):
+        for file in files:
+            if file.endswith(".py"):
+                file_path = os.path.join(root, file)
+
+                outfile.write("\n\n" + "="*80 + "\n")
+                outfile.write(f"FILE: {file_path}\n")
+                outfile.write("="*80 + "\n\n")
+
+                with open(file_path, "r", encoding="utf-8") as infile:
+                    outfile.write(infile.read())
+
+
+================================================================================
+FILE: .\Generate_structure.py
+================================================================================
+
+import os
+
+def generate_tree(root_path, prefix="", output_lines=None):
+    if output_lines is None:
+        output_lines = []
+
+    items = sorted(os.listdir(root_path))
+    entries_count = len(items)
+
+    for index, item in enumerate(items):
+        item_path = os.path.join(root_path, item)
+        connector = "└── " if index == entries_count - 1 else "├── "
+
+        line = prefix + connector + item
+        print(line)
+        output_lines.append(line)
+
+        if os.path.isdir(item_path):
+            extension_prefix = "    " if index == entries_count - 1 else "│   "
+            generate_tree(item_path, prefix + extension_prefix, output_lines)
+
+    return output_lines
+
+
+if __name__ == "__main__":
+    root = r"E:\Project\Code_and_Data\YOLO_Realtime"  # Your folder
+
+    print(root)
+    output = [root]
+    output += generate_tree(root)
+
+    # Save output into directory_structure.txt inside the same folder
+    save_path = os.path.join(root, "directory_structure.txt")
+    with open(save_path, "w", encoding="utf-8") as f:
+        for line in output:
+            f.write(line + "\n")
+
+    print("\nDirectory structure saved to:", save_path)
+
+
+================================================================================
+FILE: .\run.py
+================================================================================
+
+# run.py
+
+import sys
+from PyQt5.QtWidgets import QApplication
+from app.main_window import MainWindow
+from src.theme_manager import apply_theme
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+
+    apply_theme(app, "DARK")
+
+    window = MainWindow()
+    window.show()
+
+    sys.exit(app.exec_())
+
+
+================================================================================
+FILE: .\app\database.py
+================================================================================
+
+# app/database.py
+
+import sqlite3
+from pathlib import Path
+import cv2
+import threading
+import queue
+import time
+from datetime import datetime
+from src.config import BASE_DIR
+
+DB_PATH = BASE_DIR / "detections.db"
+
+# Directories for saving images
+DETECTIONS_DIR = BASE_DIR / "detections"
+FRAME_DIR = DETECTIONS_DIR / "frames"
+PLATE_DIR = DETECTIONS_DIR / "plates"
+
+FRAME_DIR.mkdir(parents=True, exist_ok=True)
+PLATE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ============================================================
+# ASYNC DB WRITER (QUEUE BASED)
+# ============================================================
+
+class AsyncDBWriter(threading.Thread):
+
+    def __init__(self, db_path):
+        super().__init__(daemon=True)
+        self.db_path = db_path
+        self.queue = queue.Queue()
+        self.running = True
+
+        # independent connection in this thread
+        self.conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self.cursor = self.conn.cursor()
+
+    def run(self):
+        while self.running:
+            try:
+                task = self.queue.get(timeout=0.5)
+            except queue.Empty:
+                continue
+
+            if task is None:
+                break   # shutdown
+
+            self._process_task(task)
+
+        self.conn.commit()
+        self.conn.close()
+
+    # ----------------------------------------------------
+    def _process_task(self, task):
+        """Execute DB insert in this async thread."""
+        try:
+            (
+                track_id,
+                plate_text,
+                confidence,
+                vehicle_class,
+                timestamp,
+                frame_path,
+                plate_path
+            ) = task
+
+            self.cursor.execute(
+                """
+                INSERT INTO plate_history
+                (track_id, plate_text, confidence, vehicle_class, timestamp, full_frame_path, plate_crop_path)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (track_id, plate_text, confidence, vehicle_class, timestamp, frame_path, plate_path)
+            )
+
+            self.conn.commit()
+
+        except Exception as e:
+            print("DB write error:", e)
+
+    # ----------------------------------------------------
+    def submit(self, task_tuple):
+        """Add a task to queue."""
+        self.queue.put(task_tuple)
+
+    # ----------------------------------------------------
+    def stop(self):
+        self.running = False
+        self.queue.put(None)   # unblock queue
+        self.join(timeout=2.0)
+
+
+
+# ============================================================
+# DATABASE HELPER (MAIN CLASS)
+# ============================================================
+
+class DatabaseHelper:
+
+    def __init__(self):
+        self.conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        self.create_tables()
+
+        # Create async writer thread
+        self.writer = AsyncDBWriter(DB_PATH)
+        self.writer.start()
+
+    # ------------------------------------------------------------
+    def create_tables(self):
+
+        q1 = """
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE,
+            password TEXT
+        )
+        """
+
+        q2 = """
+        CREATE TABLE IF NOT EXISTS plate_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            track_id INTEGER,
+            plate_text TEXT,
+            confidence REAL,
+            vehicle_class INTEGER,
+            timestamp TEXT,
+            full_frame_path TEXT,
+            plate_crop_path TEXT
+        )
+        """
+
+        cur = self.conn.cursor()
+        cur.execute(q1)
+        cur.execute(q2)
+        self.conn.commit()
+
+    # ------------------------------------------------------------
+    def register_user(self, username, password):
+        try:
+            cur = self.conn.cursor()
+            cur.execute(
+                "INSERT INTO users (username, password) VALUES (?, ?)",
+                (username, password)
+            )
+            self.conn.commit()
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    # ------------------------------------------------------------
+    def validate_user(self, username, password):
+        cur = self.conn.cursor()
+        cur.execute(
+            "SELECT * FROM users WHERE username = ? AND password = ?",
+            (username, password)
+        )
+        data = cur.fetchone()
+        return data is not None
+
+    # ------------------------------------------------------------
+    # SAVE WITH ASYNC QUEUE (NON-BLOCKING)
+    # ------------------------------------------------------------
+    def save_plate_history(self, track_id, plate_text, confidence, vehicle_class, frame, plate_crop):
+
+        # higher precision for multiple entries
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+
+        frame_file = FRAME_DIR / f"frame_{timestamp}.jpg"
+        plate_file = PLATE_DIR / f"plate_{timestamp}.jpg"
+
+        # atomic image save
+        try:
+            cv2.imwrite(str(frame_file), frame)
+            cv2.imwrite(str(plate_file), plate_crop)
+        except Exception as e:
+            print("Image save error:", e)
+
+        # send write task to background writer
+        self.writer.submit((
+            int(track_id),
+            plate_text,
+            float(confidence),
+            int(vehicle_class),
+            timestamp,
+            str(frame_file),
+            str(plate_file)
+        ))
+
+    # ------------------------------------------------------------
+    def get_history(self):
+        cur = self.conn.cursor()
+        cur.execute(
+            "SELECT id, track_id, plate_text, confidence, vehicle_class, timestamp, full_frame_path, plate_crop_path "
+            "FROM plate_history ORDER BY id DESC"
+        )
+        return cur.fetchall()
+
+    # ------------------------------------------------------------
+    def delete_plate_history(self, record_id: int):
+        """Delete DB record + associated images."""
+        try:
+            cur = self.conn.cursor()
+
+            cur.execute(
+                "SELECT full_frame_path, plate_crop_path FROM plate_history WHERE id = ?",
+                (record_id,)
+            )
+            row = cur.fetchone()
+
+            if row:
+                full_frame, plate_crop = row
+
+                cur.execute("DELETE FROM plate_history WHERE id = ?", (record_id,))
+                self.conn.commit()
+
+                try:
+                    if full_frame and Path(full_frame).exists():
+                        Path(full_frame).unlink()
+                except:
+                    pass
+
+                try:
+                    if plate_crop and Path(plate_crop).exists():
+                        Path(plate_crop).unlink()
+                except:
+                    pass
+
+                return True
+
+            return False
+        except Exception:
+            return False
+
+    # ------------------------------------------------------------
+    def close(self):
+        try:
+            self.writer.stop()
+        except:
+            pass
+
+        self.conn.close()
+
+
+================================================================================
+FILE: .\app\detect_window.py
+================================================================================
+
+# app/detect_window.py
+
+import time
+import cv2
+import numpy as np
+
+from PyQt5.QtWidgets import (
+    QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QMessageBox
+)
+from PyQt5.QtGui import QPixmap, QFont
+from PyQt5.QtCore import Qt, QThread, pyqtSignal, QSize
+
+from src.detector import YOLOWrapper
+from src.utils import draw_vehicle_box, draw_plate_box, save_snapshot, bgr_to_qimage
+from src.config import DEFAULT_CAMERA_URL, TARGET_FPS, OCR_ENABLED
+
+from app.database import DatabaseHelper
+from src.icon_loader import load_icon
+
+DEBUG_MODE = False
+
+
+# ===================================================================
+# SEGMENT-LOCKED OCR STABILIZATION THREAD
+# ===================================================================
+
+class DetectionWorker(QThread):
+
+    frame_ready = pyqtSignal(object)
+    status      = pyqtSignal(str)
+    fps         = pyqtSignal(float)
+    count       = pyqtSignal(int)
+    ocr_text    = pyqtSignal(str)
+
+    # ----------------------------------------
+    # EXPECTED INDIAN FORMAT: KA19MR1084
+    # Seg1 = KA, Seg2 = 19, Seg3 = MR, Seg4 = 1084
+    # ----------------------------------------
+    def split_segments(self, text):
+        if len(text) < 6:
+            return None
+        s1 = text[0:2]     # AA
+        s2 = text[2:4]     # NN
+        s3 = text[4:6]     # AA
+        s4 = text[6:]      # NNNN
+        return s1, s2, s3, s4
+
+    def valid_segment(self, seg, type_):
+        if type_ == "letters":
+            return seg.isalpha()
+        if type_ == "digits":
+            return seg.isdigit()
+        return False
+
+    # --------------------------------------------------------
+    def __init__(self, camera_url=DEFAULT_CAMERA_URL, parent=None):
+        super().__init__(parent)
+
+        self.camera_url = camera_url
+        self.detector = YOLOWrapper()
+
+        self.cap = None
+        self.db = None
+        self._running = False
+        self.ocr_enabled = OCR_ENABLED
+        self.target_interval = 1.0 / TARGET_FPS
+
+        # --------------------------------------
+        # SEGMENT LOCK STORAGE
+        # --------------------------------------
+        self.seg_lock = {
+            "s1": {"value": None, "last": None, "count": 0},
+            "s2": {"value": None, "last": None, "count": 0},
+            "s3": {"value": None, "last": None, "count": 0},
+            "s4": {"value": None, "last": None, "count": 0},
+        }
+
+        self.seg_required = 3   # number of repeated detections required
+
+    def reset_ocr(self):
+        for k in self.seg_lock:
+            self.seg_lock[k]["value"] = None
+            self.seg_lock[k]["last"]  = None
+            self.seg_lock[k]["count"] = 0
+
+    # --------------------------------------------------------
+    def set_ocr_state(self, state: bool):
+        self.ocr_enabled = state
+        self.detector.set_ocr_enabled(state)
+        print(f"[DetectionWorker] OCR Enabled = {state}")
+
+    # --------------------------------------------------------
+    def run(self):
+
+        if self.db is None:
+            self.db = DatabaseHelper()
+
+        self.cap = cv2.VideoCapture(self.camera_url)
+        if not self.cap.isOpened():
+            self.status.emit("error:camera")
+            return
+
+        self._running = True
+
+        while self._running:
+
+            start = time.time()
+            ret, frame = self.cap.read()
+            if not ret:
+                continue
+
+            original = frame.copy()
+            annotated = frame.copy()
+
+            # ------------------------------
+            # VEHICLE DETECTION
+            # ------------------------------
+            vehicles = self.detector.detect_vehicles(original)
+            plates = []
+
+            if len(vehicles) == 0:
+                self.reset_ocr()
+
+            # ------------------------------
+            # PLATE + SEGMENT OCR
+            # ------------------------------
+            for v in vehicles:
+
+                x1, y1, x2, y2 = v["xyxy"]
+                crop = original[y1:y2, x1:x2]
+                if crop.size == 0:
+                    continue
+
+                plate_list = self.detector.detect_plates_in_crop(crop)
+                if not plate_list:
+                    continue
+
+                best_p = max(plate_list, key=lambda p: p["conf"])
+                px1, py1, px2, py2 = best_p["xyxy"]
+
+                fx1 = x1 + px1
+                fy1 = y1 + py1
+                fx2 = x1 + px2
+                fy2 = y1 + py2
+
+                plate_crop = original[fy1:fy2, fx1:fx2]
+
+                final_text = None
+
+                if self.ocr_enabled:
+                    raw_text = self.detector.read_plate_text(plate_crop)
+
+                    if raw_text:
+                        segments = self.split_segments(raw_text)
+
+                        if segments:
+                            s1, s2, s3, s4 = segments
+
+                            mapping = [
+                                (s1, "letters", "s1"),
+                                (s2, "digits",  "s2"),
+                                (s3, "letters", "s3"),
+                                (s4, "digits",  "s4"),
+                            ]
+
+                            for seg, type_, key in mapping:
+
+                                if not self.valid_segment(seg, type_):
+                                    continue
+
+                                store = self.seg_lock[key]
+
+                                if seg == store["last"]:
+                                    store["count"] += 1
+                                else:
+                                    store["last"] = seg
+                                    store["count"] = 1
+
+                                if store["count"] >= self.seg_required:
+                                    store["value"] = seg
+
+                            locked = [
+                                self.seg_lock["s1"]["value"],
+                                self.seg_lock["s2"]["value"],
+                                self.seg_lock["s3"]["value"],
+                                self.seg_lock["s4"]["value"],
+                            ]
+
+                            if all(locked):
+                                final_text = "".join(locked)
+
+                                try:
+                                    self.db.save_plate_history(
+                                        -1,
+                                        final_text,
+                                        best_p["conf"],
+                                        v["cls"],
+                                        original,
+                                        plate_crop
+                                    )
+                                except:
+                                    pass
+
+                plates.append({"xyxy": (fx1, fy1, fx2, fy2), "text": final_text})
+
+            # ------------------------------
+            # DRAW VEHICLES + PLATES
+            # ------------------------------
+            for v in vehicles:
+                draw_vehicle_box(
+                    annotated,
+                    v["xyxy"],
+                    f"{self.detector.vehicle_model.names[v['cls']]}"
+                )
+
+            for p in plates:
+                draw_plate_box(annotated, p["xyxy"])
+
+                if p["text"]:
+                    cv2.putText(
+                        annotated,
+                        p["text"],
+                        (p["xyxy"][0], p["xyxy"][1] - 5),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.75,
+                        (0, 255, 255),
+                        2,
+                        cv2.LINE_AA
+                    )
+                    self.ocr_text.emit(p["text"])
+
+            # ------------------------------
+            # FPS + FRAME EMIT
+            # ------------------------------
+            dt = time.time() - start
+            fps_val = 1.0 / dt if dt > 0 else 0
+
+            self.fps.emit(fps_val)
+            self.count.emit(len(vehicles))
+            self.frame_ready.emit(annotated)
+
+            sleep_t = self.target_interval - dt
+            if sleep_t > 0:
+                time.sleep(sleep_t)
+
+        if self.cap and self.cap.isOpened():
+            self.cap.release()
+
+        self.status.emit("stopped")
+
+    # --------------------------------------------------------
+    def stop(self):
+        self._running = False
+        self.wait(2000)
+
+
+
+# ===================================================================
+# UI WINDOW (UNCHANGED)
+# ===================================================================
+
+class DetectWindow(QWidget):
+
+    ICON_SIZE = QSize(22, 22)
+
+    def __init__(self, parent=None, camera_url=DEFAULT_CAMERA_URL):
+        super().__init__(parent)
+
+        self.setWindowTitle("Vehicle Detection - Live")
+        self.setGeometry(200, 100, 900, 700)
+
+        self.worker = DetectionWorker(camera_url)
+        self.latest_frame = None
+        self.ocr_enabled = OCR_ENABLED
+
+        self.init_ui()
+        self.connect_signals()
+        self.update_icons()
+        self.update_ocr_button()
+
+    # --------------------------------------------------------
+    def init_ui(self):
+
+        layout = QVBoxLayout(self)
+
+        title = QLabel("YOLOv8 Vehicle + Plate Detection (V1 Mode)")
+        title.setFont(QFont("Segoe UI", 12, QFont.Bold))
+        layout.addWidget(title)
+
+        self.image_label = QLabel("Camera feed loading…")
+        self.image_label.setAlignment(Qt.AlignCenter)
+        self.image_label.setMinimumSize(640, 360)
+        layout.addWidget(self.image_label, stretch=1)
+
+        btn_row = QHBoxLayout()
+
+        self.start_btn = QPushButton("Start")
+        self.stop_btn  = QPushButton("Stop")
+        self.snap_btn  = QPushButton("Snapshot")
+
+        self.ocr_btn = QPushButton()
+        self.ocr_btn.setFixedWidth(120)
+        self.ocr_btn.clicked.connect(self.toggle_ocr)
+
+        self.status_label = QLabel("Status: Idle")
+
+        btn_row.addWidget(self.start_btn)
+        btn_row.addWidget(self.stop_btn)
+        btn_row.addWidget(self.snap_btn)
+        btn_row.addWidget(self.ocr_btn)
+        btn_row.addWidget(self.status_label)
+
+        layout.addLayout(btn_row)
+
+        footer = QHBoxLayout()
+        self.fps_label = QLabel("FPS: 0.0")
+        self.count_label = QLabel("Vehicles: 0")
+
+        footer.addWidget(self.fps_label)
+        footer.addStretch()
+        footer.addWidget(self.count_label)
+
+        layout.addLayout(footer)
+
+        self.start_btn.clicked.connect(self.start_detection)
+        self.stop_btn.clicked.connect(self.stop_detection)
+        self.snap_btn.clicked.connect(self.save_snapshot)
+
+    # --------------------------------------------------------
+    def update_icons(self):
+        self.start_btn.setIcon(load_icon("play-circle", self.ICON_SIZE))
+        self.stop_btn.setIcon(load_icon("stop-circle", self.ICON_SIZE))
+        self.snap_btn.setIcon(load_icon("camera", self.ICON_SIZE))
+
+    # --------------------------------------------------------
+    def update_ocr_button(self):
+        if self.ocr_enabled:
+            self.ocr_btn.setText("OCR: ON")
+            self.ocr_btn.setStyleSheet("background-color: #28a745; color: white;")
+        else:
+            self.ocr_btn.setText("OCR: OFF")
+            self.ocr_btn.setStyleSheet("background-color: #6c757d; color: white;")
+
+    # --------------------------------------------------------
+    def toggle_ocr(self):
+        self.ocr_enabled = not self.ocr_enabled
+        self.update_ocr_button()
+        self.worker.set_ocr_state(self.ocr_enabled)
+
+    # --------------------------------------------------------
+    def connect_signals(self):
+        self.worker.frame_ready.connect(self.on_frame)
+        self.worker.status.connect(self.on_status)
+        self.worker.fps.connect(lambda v: self.fps_label.setText(f"FPS: {v:.1f}"))
+        self.worker.count.connect(lambda c: self.count_label.setText(f"Vehicles: {c}"))
+        self.worker.ocr_text.connect(self.on_ocr_text)
+
+    # --------------------------------------------------------
+    def start_detection(self):
+        if not self.worker.isRunning():
+            self.worker.start()
+            self.status_label.setText("Status: Running")
+
+    # --------------------------------------------------------
+    def stop_detection(self):
+        if self.worker.isRunning():
+            self.worker.stop()
+            self.status_label.setText("Status: Stopping...")
+
+    # --------------------------------------------------------
+    def on_status(self, msg):
+        if msg == "error:camera":
+            QMessageBox.critical(self, "Camera Error", "Cannot open camera.")
+        self.status_label.setText(f"Status: {msg}")
+
+    # --------------------------------------------------------
+    def on_frame(self, frame):
+        self.latest_frame = frame
+
+        pix = QPixmap.fromImage(bgr_to_qimage(frame))
+        self.image_label.setPixmap(
+            pix.scaled(
+                self.image_label.size(),
+                Qt.KeepAspectRatio,
+                Qt.SmoothTransformation
+            )
+        )
+
+    # --------------------------------------------------------
+    def on_ocr_text(self, text):
+        self.status_label.setText(f"OCR: {text}")
+
+    # --------------------------------------------------------
+    def save_snapshot(self):
+        if self.latest_frame is None:
+            QMessageBox.warning(self, "Error", "No frame available.")
+            return
+
+        fp = save_snapshot(self.latest_frame)
+        self.status_label.setText(f"Saved: {fp.name}")
+
+    # --------------------------------------------------------
+    def closeEvent(self, event):
+        try:
+            if self.worker.isRunning():
+                self.worker.stop()
+        except:
+            pass
+        event.accept()
+
+
+================================================================================
+FILE: .\app\diagram.py
+================================================================================
+
+import os
+
+def generate_tree(start_path, prefix=""):
+    items = []
+    try:
+        items = os.listdir(start_path)
+    except PermissionError:
+        return prefix + "[ACCESS DENIED]\n"
+
+    items.sort()
+    tree_str = ""
+
+    for index, item in enumerate(items):
+        path = os.path.join(start_path, item)
+        connector = "└── " if index == len(items) - 1 else "├── "
+        tree_str += prefix + connector + item + "\n"
+
+        if os.path.isdir(path):
+            extension = "    " if index == len(items) - 1 else "│   "
+            tree_str += generate_tree(path, prefix + extension)
+
+    return tree_str
+
+
+def save_directory_tree(folder_path, output_file="directory_tree.txt"):
+    print("Generating directory structure...")
+    tree = folder_path + "\n" + generate_tree(folder_path)
+
+    with open(output_file, "w", encoding="utf-8") as f:
+        f.write(tree)
+
+    print(f"Directory structure saved to {output_file}")
+
+
+# ---------------------------
+# RUN SCRIPT
+# ---------------------------
+if __name__ == "__main__":
+    folder = input("Enter folder path to scan: ").strip()
+
+    if os.path.exists(folder):
+        save_directory_tree(folder)
+    else:
+        print("Invalid folder path!")
+
+
+================================================================================
+FILE: .\app\history_window.py
+================================================================================
+
+# app/history_window.py
+
+import os
+import csv
+from datetime import datetime
+
+from PyQt5.QtWidgets import (
+    QWidget, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
+    QHeaderView, QAbstractItemView, QHBoxLayout, QLineEdit, QPushButton,
+    QComboBox, QFileDialog, QDateEdit, QMessageBox
+)
+from PyQt5.QtGui import QPixmap, QImage
+from PyQt5.QtCore import Qt, QSize, QDate
+
+from app.database import DatabaseHelper
+from app.image_viewer import ImageViewer
+from src.theme_manager import get_table_style, get_widget_style, current_theme
+from src.icon_loader import load_icon   # <-- THEME-AWARE ICON LOADER
+
+THUMB_SIZE = 80
+
+
+VEHICLE_CLASS_MAP = {
+    0: "CAR",
+    1: "MOTORBIKE",
+    2: "TRUCK",
+    3: "BUS",
+    4: "AUTO",
+    5: "UNKNOWN"
+}
+
+
+class ClickableLabel(QLabel):
+    """Thumbnail that opens full image on click."""
+    def __init__(self, path=None, parent=None):
+        super().__init__(parent)
+        self.path = path
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            if hasattr(self.parent(), "on_thumbnail_clicked"):
+                self.parent().on_thumbnail_clicked(self.path)
+        super().mousePressEvent(event)
+
+
+class HistoryWindow(QWidget):
+
+    ICON_SIZE = QSize(22, 22)  # Same size as main window icons
+
+    def __init__(self):
+        super().__init__()
+
+        self.setWindowTitle("License Plate History")
+        self.setGeometry(300, 180, 1100, 650)
+
+        self.db = DatabaseHelper()
+        self.all_rows = []
+        self.filtered_rows = []
+
+        self._viewer = None
+
+        self.init_ui()
+        self.load_all_rows()
+        self.apply_filters_and_refresh()
+
+    # -----------------------------------------------------------
+    def init_ui(self):
+        layout = QVBoxLayout(self)
+
+        # Title
+        title = QLabel("License Plate Detection History")
+        title.setAlignment(Qt.AlignCenter)
+        title.setStyleSheet("font-size:18px; font-weight:600; " + get_widget_style())
+        layout.addWidget(title)
+
+        # ---------------- Toolbar ----------------
+        toolbar = QHBoxLayout()
+
+        # Search
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Search plate text...")
+        self.search_input.textChanged.connect(self.on_filter_changed)
+        toolbar.addWidget(self.search_input)
+
+        # Date filter
+        self.date_start = QDateEdit(calendarPopup=True)
+        self.date_end = QDateEdit(calendarPopup=True)
+        self.date_start.setDisplayFormat("yyyy-MM-dd")
+        self.date_end.setDisplayFormat("yyyy-MM-dd")
+
+        self.date_start.setDate(QDate(2000, 1, 1))
+        self.date_end.setDate(QDate.currentDate())
+
+        self.date_start.dateChanged.connect(self.on_filter_changed)
+        self.date_end.dateChanged.connect(self.on_filter_changed)
+
+        toolbar.addWidget(QLabel("From:"))
+        toolbar.addWidget(self.date_start)
+        toolbar.addWidget(QLabel("To:"))
+        toolbar.addWidget(self.date_end)
+
+        # Vehicle filter dropdown
+        self.type_combo = QComboBox()
+        self.type_combo.addItem("All", None)
+        for k in sorted(VEHICLE_CLASS_MAP.keys()):
+            self.type_combo.addItem(VEHICLE_CLASS_MAP[k], k)
+        self.type_combo.currentIndexChanged.connect(self.on_filter_changed)
+        toolbar.addWidget(self.type_combo)
+
+        # Export CSV button (now an attribute so update_icons can access it)
+        self.export_btn = QPushButton("Export CSV")
+        self.export_btn.setIcon(load_icon("download"))
+        self.export_btn.setIconSize(self.ICON_SIZE)
+        self.export_btn.clicked.connect(self.export_csv)
+        toolbar.addWidget(self.export_btn)
+
+        # Delete button (now an attribute)
+        self.delete_btn = QPushButton("Delete Selected")
+        self.delete_btn.setIcon(load_icon("trash-can"))
+        self.delete_btn.setIconSize(self.ICON_SIZE)
+        self.delete_btn.clicked.connect(self.delete_selected)
+        toolbar.addWidget(self.delete_btn)
+
+        layout.addLayout(toolbar)
+
+        # ---------------- Table ----------------
+        self.table = QTableWidget()
+        self.table.setColumnCount(8)
+        self.table.setHorizontalHeaderLabels([
+            "Plate",
+            "Frame",
+            "Plate Text",
+            "Confidence",
+            "Vehicle Type",
+            "Track ID",
+            "Timestamp",
+            "ID"
+        ])
+
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setIconSize(QSize(THUMB_SIZE, THUMB_SIZE))
+        self.table.verticalHeader().setDefaultSectionSize(THUMB_SIZE + 8)
+        self.table.setColumnHidden(7, True)
+
+        header = self.table.horizontalHeader()
+        for i in range(8):
+            if i == 2:
+                header.setSectionResizeMode(i, QHeaderView.Stretch)
+            else:
+                header.setSectionResizeMode(i, QHeaderView.ResizeToContents)
+
+        self.table.setStyleSheet(get_table_style())
+        self.table.cellDoubleClicked.connect(self.on_row_double_click)
+
+        layout.addWidget(self.table)
+
+    # -----------------------------------------------------------
+    def load_all_rows(self):
+        rows = self.db.get_history()
+        self.all_rows = rows
+
+        # Initialize date limits
+        dates = []
+        for r in rows:
+            try:
+                dt = datetime.strptime(r[5], "%Y%m%d_%H%M%S")
+                dates.append(dt)
+            except:
+                pass
+
+        if dates:
+            self.date_start.setDate(QDate(dates[0].year, dates[0].month, dates[0].day))
+            self.date_end.setDate(QDate(dates[-1].year, dates[-1].month, dates[-1].day))
+
+    # -----------------------------------------------------------
+    def on_filter_changed(self, *_):
+        self.apply_filters_and_refresh()
+
+    # -----------------------------------------------------------
+    def apply_filters_and_refresh(self):
+        q = (self.search_input.text() or "").upper().strip()
+        start_date = self.date_start.date().toPyDate()
+        end_date = self.date_end.date().toPyDate()
+        vtype = self.type_combo.currentData()
+
+        filtered = []
+
+        for r in self.all_rows:
+            rec_id, track_id, plate_text, confidence, vehicle_class, timestamp, full_frame, plate_crop = r
+
+            # Search
+            if q and q not in (plate_text or "").upper():
+                continue
+
+            # Date
+            try:
+                dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S").date()
+            except:
+                continue
+
+            if not (start_date <= dt <= end_date):
+                continue
+
+            # Vehicle type
+            if vtype is not None and int(vehicle_class) != int(vtype):
+                continue
+
+            filtered.append(r)
+
+        self.filtered_rows = filtered
+        self.refresh_table()
+
+    # -----------------------------------------------------------
+    def refresh_table(self):
+        self.table.setRowCount(len(self.filtered_rows))
+
+        for row_i, r in enumerate(self.filtered_rows):
+            rec_id, track_id, plate_text, confidence, vehicle_class, timestamp, full_frame, plate_crop = r
+
+            # Plate thumbnail
+            plate_lbl = ClickableLabel(path=plate_crop, parent=self)
+            plate_lbl.setPixmap(self.load_thumbnail(plate_crop))
+            plate_lbl.setAlignment(Qt.AlignCenter)
+            self.table.setCellWidget(row_i, 0, plate_lbl)
+
+            # Frame thumbnail
+            frame_lbl = ClickableLabel(path=full_frame, parent=self)
+            frame_lbl.setPixmap(self.load_thumbnail(full_frame))
+            frame_lbl.setAlignment(Qt.AlignCenter)
+            self.table.setCellWidget(row_i, 1, frame_lbl)
+
+            # Plate text
+            self.table.setItem(row_i, 2, QTableWidgetItem(plate_text))
+
+            # Confidence
+            try:
+                conf_val = float(confidence)
+            except:
+                conf_val = 0.0
+            self.table.setItem(row_i, 3, QTableWidgetItem(f"{conf_val:.2f}"))
+
+            # Vehicle type
+            vname = VEHICLE_CLASS_MAP.get(int(vehicle_class), "UNKNOWN")
+            self.table.setItem(row_i, 4, QTableWidgetItem(vname))
+
+            # Track ID
+            self.table.setItem(row_i, 5, QTableWidgetItem(str(track_id)))
+
+            # Timestamp
+            try:
+                dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
+                readable = dt.strftime("%Y-%m-%d %H:%M:%S")
+            except:
+                readable = timestamp
+            self.table.setItem(row_i, 6, QTableWidgetItem(readable))
+
+            # Hidden ID
+            self.table.setItem(row_i, 7, QTableWidgetItem(str(rec_id)))
+
+    # -----------------------------------------------------------
+    def load_thumbnail(self, path):
+        if not path or not os.path.exists(path):
+            img = QImage(THUMB_SIZE, THUMB_SIZE, QImage.Format_RGB32)
+            img.fill(Qt.darkGray if current_theme != "LIGHT" else Qt.lightGray)
+            return QPixmap.fromImage(img)
+
+        return QPixmap(path).scaled(
+            THUMB_SIZE, THUMB_SIZE,
+            Qt.KeepAspectRatio,
+            Qt.SmoothTransformation
+        )
+
+    # -----------------------------------------------------------
+    def on_thumbnail_clicked(self, path):
+        if not path or not os.path.exists(path):
+            QMessageBox.warning(self, "Missing", "Image not found.")
+            return
+
+        viewer = ImageViewer(path, title=os.path.basename(path))
+        viewer.show()
+        viewer.raise_()
+        self._viewer = viewer
+
+    # -----------------------------------------------------------
+    def on_row_double_click(self, row, col):
+        item = self.table.item(row, 7)
+        if not item:
+            return
+
+        rec_id = int(item.text())
+
+        for r in self.filtered_rows:
+            if int(r[0]) == rec_id:
+                self.on_thumbnail_clicked(r[6])
+                break
+
+    # -----------------------------------------------------------
+    def export_csv(self):
+        if not self.filtered_rows:
+            QMessageBox.information(self, "No data", "Nothing to export.")
+            return
+
+        fname, _ = QFileDialog.getSaveFileName(
+            self, "Export CSV", "plate_history.csv", "CSV Files (*.csv)"
+        )
+        if not fname:
+            return
+
+        try:
+            with open(fname, "w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow([
+                    "id", "track_id", "plate_text", "confidence",
+                    "vehicle_class", "timestamp",
+                    "full_frame_path", "plate_crop_path"
+                ])
+                for r in self.filtered_rows:
+                    writer.writerow(r)
+
+            QMessageBox.information(self, "Exported", f"Saved to:\n{fname}")
+
+        except Exception as e:
+            QMessageBox.critical(self, "Error", str(e))
+
+    # -----------------------------------------------------------
+    def delete_selected(self):
+        selected = self.table.selectionModel().selectedRows()
+        if not selected:
+            QMessageBox.information(self, "No selection", "Select rows to delete.")
+            return
+
+        ids = []
+        for s in selected:
+            item = self.table.item(s.row(), 7)
+            if item:
+                ids.append(int(item.text()))
+
+        if not ids:
+            return
+
+        if QMessageBox.question(
+            self, "Confirm Delete",
+            f"Delete {len(ids)} selected records?",
+            QMessageBox.Yes | QMessageBox.No
+        ) != QMessageBox.Yes:
+            return
+
+        deleted = 0
+        for rid in ids:
+            if self.db.delete_plate_history(rid):
+                deleted += 1
+                self.all_rows = [r for r in self.all_rows if int(r[0]) != rid]
+
+        QMessageBox.information(self, "Deleted", f"{deleted} records removed.")
+        self.apply_filters_and_refresh()
+
+    # -----------------------------------------------------------
+    def update_icons(self):
+        """
+        Refresh toolbar icons according to current theme.
+        Call this after theme change (MainWindow.reload_icons_for_theme).
+        """
+        try:
+            self.export_btn.setIcon(load_icon("download"))
+            self.export_btn.setIconSize(self.ICON_SIZE)
+        except Exception:
+            pass
+
+        try:
+            self.delete_btn.setIcon(load_icon("trash-can"))
+            self.delete_btn.setIconSize(self.ICON_SIZE)
+        except Exception:
+            pass
+
+    # -----------------------------------------------------------
+    def showEvent(self, event):
+        # ensure stylesheet is correct for the currently applied theme
+        self.table.setStyleSheet(get_table_style())
+        super().showEvent(event)
+
+
+================================================================================
+FILE: .\app\image_viewer.py
+================================================================================
+
+# app/image_viewer.py
+
+from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel, QPushButton, QHBoxLayout, QSizePolicy
+from PyQt5.QtGui import QPixmap
+from PyQt5.QtCore import Qt
+import os
+
+
+class ImageViewer(QWidget):
+    """
+    Simple image viewer that shows a large image with a close button.
+    Designed to be opened as a standalone window from HistoryWindow.
+    """
+
+    def __init__(self, image_path: str, title: str = "Image Viewer"):
+        super().__init__()
+        self.setWindowTitle(title)
+        self.setMinimumSize(600, 400)
+        self.image_path = image_path
+
+        layout = QVBoxLayout(self)
+        self.img_label = QLabel()
+        self.img_label.setAlignment(Qt.AlignCenter)
+        self.img_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+        # load image
+        if image_path and os.path.exists(image_path):
+            pix = QPixmap(image_path)
+            self.img_label.setPixmap(pix.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            self.img_label.setText("Image not found")
+
+        layout.addWidget(self.img_label)
+
+        btn_layout = QHBoxLayout()
+        self.close_btn = QPushButton("Close")
+        self.fit_btn = QPushButton("Fit")
+        btn_layout.addStretch()
+        btn_layout.addWidget(self.fit_btn)
+        btn_layout.addWidget(self.close_btn)
+        layout.addLayout(btn_layout)
+
+        self.close_btn.clicked.connect(self.close)
+        self.fit_btn.clicked.connect(self.fit_image)
+
+    def fit_image(self):
+        if self.image_path and os.path.exists(self.image_path):
+            pix = QPixmap(self.image_path)
+            self.img_label.setPixmap(pix.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def resizeEvent(self, event):
+        # Ensure image rescales when window resizes
+        super().resizeEvent(event)
+        if self.image_path and os.path.exists(self.image_path):
+            pix = QPixmap(self.image_path)
+            self.img_label.setPixmap(pix.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+
+================================================================================
+FILE: .\app\main_window.py
+================================================================================
+
+# app/main_window.py
+
+import sys
+import os
+from PyQt5.QtWidgets import (
+    QApplication, QMainWindow, QPushButton, QVBoxLayout, QWidget,
+    QMessageBox
+)
+from PyQt5.QtCore import Qt, QSize
+
+from app.detect_window import DetectWindow
+from app.history_window import HistoryWindow
+from src import theme_manager
+from src.config import BASE_DIR
+from src.svg_icon import load_svg_tinted   # THEME-AWARE SVG LOADER
+
+
+# -----------------------------------------------------------
+ICONS_DIR = BASE_DIR / "assets" / "icons"
+ICON_SIZE = 20
+# -----------------------------------------------------------
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+
+        self.setWindowTitle("Vehicle Detection System")
+        self.setGeometry(400, 200, 600, 480)
+
+        self.detect_window = None
+        self.history_window = None
+
+        # Buttons
+        self.start_btn = QPushButton(" Start Detection")
+        self.snapshot_btn = QPushButton(" Open Snapshots")
+        self.history_btn = QPushButton(" View Plate History")
+        self.theme_btn = QPushButton("")  # Text updated by theme
+
+        for btn in (
+            self.start_btn,
+            self.snapshot_btn,
+            self.history_btn,
+            self.theme_btn,
+        ):
+            btn.setMinimumHeight(48)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
+
+        # Button Actions
+        self.start_btn.clicked.connect(self.open_detection_window)
+        self.snapshot_btn.clicked.connect(self.open_snapshots)
+        self.history_btn.clicked.connect(self.open_history)
+        self.theme_btn.clicked.connect(self.toggle_theme)
+
+        self.initUI()
+
+        # Register for theme updates
+        try:
+            if hasattr(theme_manager, "dispatcher"):
+                theme_manager.dispatcher.theme_changed.connect(self.reload_icons_for_theme)
+        except Exception:
+            pass
+
+        # Initial icon load
+        self.reload_icons_for_theme()
+
+    # -----------------------------------------------------------
+    def initUI(self):
+        layout = QVBoxLayout()
+
+        for btn in (
+            self.start_btn,
+            self.snapshot_btn,
+            self.history_btn,
+            self.theme_btn,
+        ):
+            layout.addWidget(btn)
+
+        layout.setContentsMargins(70, 40, 70, 40)
+        layout.setSpacing(16)
+
+        container = QWidget()
+        container.setLayout(layout)
+
+        self.setCentralWidget(container)
+
+    # -----------------------------------------------------------
+    def reload_icons_for_theme(self):
+        """Reload icons based on current theme."""
+        color = "#000000" if theme_manager.current_theme == "LIGHT" else "#FFFFFF"
+
+        play_icon = ICONS_DIR / "play-circle.svg"
+        camera_icon = ICONS_DIR / "camera.svg"
+        history_icon = ICONS_DIR / "history.svg"
+        sun_icon = ICONS_DIR / "sun.svg"
+        moon_icon = ICONS_DIR / "moon.svg"
+
+        # Load icons safely
+        try: self.start_btn.setIcon(load_svg_tinted(play_icon, ICON_SIZE, color))
+        except: pass
+
+        try: self.snapshot_btn.setIcon(load_svg_tinted(camera_icon, ICON_SIZE, color))
+        except: pass
+
+        try: self.history_btn.setIcon(load_svg_tinted(history_icon, ICON_SIZE, color))
+        except: pass
+
+        # Theme button
+        try:
+            if theme_manager.current_theme == "DARK":
+                self.theme_btn.setText(" Light Mode")
+                self.theme_btn.setIcon(load_svg_tinted(sun_icon, ICON_SIZE, color))
+            else:
+                self.theme_btn.setText(" Dark Mode")
+                self.theme_btn.setIcon(load_svg_tinted(moon_icon, ICON_SIZE, color))
+        except:
+            pass
+
+        # Update DetectWindow icons if open
+        if self.detect_window is not None and hasattr(self.detect_window, "update_icons"):
+            self.detect_window.update_icons()
+
+        # Update HistoryWindow icons if open
+        if self.history_window is not None and hasattr(self.history_window, "update_icons"):
+            self.history_window.update_icons()
+
+    # -----------------------------------------------------------
+    def toggle_theme(self):
+        """Switch between light/dark mode."""
+        app = QApplication.instance()
+
+        if theme_manager.current_theme == "DARK":
+            theme_manager.apply_theme(app, "LIGHT")
+        else:
+            theme_manager.apply_theme(app, "DARK")
+
+        self.reload_icons_for_theme()
+
+    # -----------------------------------------------------------
+    def open_detection_window(self):
+        """Open the detection window safely without duplicates."""
+
+        # If already exists, reopen it normally
+        if self.detect_window is not None:
+            self.detect_window.show()
+            self.detect_window.raise_()
+            self.detect_window.activateWindow()
+            self.detect_window.update_icons()
+            return
+
+        # Create new instance
+        self.detect_window = DetectWindow()
+
+        # When closed → reset reference
+        self.detect_window.destroyed.connect(self.on_detect_window_closed)
+
+        self.detect_window.show()
+        self.detect_window.raise_()
+        self.detect_window.activateWindow()
+
+    def on_detect_window_closed(self):
+        """Called when DetectWindow is destroyed."""
+        self.detect_window = None
+
+    # -----------------------------------------------------------
+    def open_history(self):
+        """Open history window (always new for safe refresh)."""
+        self.history_window = HistoryWindow()
+        self.history_window.show()
+
+    # -----------------------------------------------------------
+    def open_snapshots(self):
+        snapshot_dir = BASE_DIR / "snapshots"
+
+        if not snapshot_dir.exists():
+            QMessageBox.warning(self, "Not Found", "Snapshots folder not found!")
+            return
+
+        try:
+            os.startfile(str(snapshot_dir))
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Failed to open folder:\n{e}")
+
+
+# -----------------------------------------------------------
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    theme_manager.apply_theme(app, "DARK")
+
+    win = MainWindow()
+    win.show()
+
+    sys.exit(app.exec_())
+
+
+================================================================================
+FILE: .\app\__init__.py
+================================================================================
+
+
+
+================================================================================
+FILE: .\src\config.py
+================================================================================
+
+"""
+Global configuration for YOLO models, camera, FPS settings, and OCR.
+"""
+
+from pathlib import Path
+import torch
+
+# ---------------------------------------------------------
+# BASE PROJECT PATHS
+# ---------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parents[1]
+APP_DIR = BASE_DIR / "app"
+SRC_DIR = BASE_DIR / "src"
+MODELS_DIR = BASE_DIR / "models"
+SNAPSHOT_DIR = BASE_DIR / "snapshots"
+DETECTIONS_DB = BASE_DIR / "detections.db"
+
+# ---------------------------------------------------------
+# YOLO MODEL FILES
+# ---------------------------------------------------------
+VEHICLE_MODEL_FILE = "vehicle_yolov8s_best_v2.pt"
+PLATE_MODEL_FILE   = "license_plate_recognition_v1.pt"
+
+VEHICLE_MODEL_PATH = MODELS_DIR / VEHICLE_MODEL_FILE
+PLATE_MODEL_PATH   = MODELS_DIR / PLATE_MODEL_FILE
+
+# ---------------------------------------------------------
+# CAMERA SETTINGS
+# ---------------------------------------------------------
+DEFAULT_CAMERA_URL = "http://xxx.xxx.xx.xxx:xxxx/video"
+
+# ---------------------------------------------------------
+# YOLO INFERENCE SETTINGS (Optimized for Moving Vehicles)
+# ---------------------------------------------------------
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+# Let YOLO internally resize to 640 for accuracy
+INFER_SIZE = 640
+
+# Motion-friendly thresholds
+CONF_THRESHOLD = 0.20
+IOU_THRESHOLD  = 0.30
+
+# Allow more bounding boxes in heavy traffic
+MAX_VEHICLE_DET = 20
+
+# ---------------------------------------------------------
+# FPS CONTROL
+# ---------------------------------------------------------
+TARGET_FPS = 20
+TIMER_INTERVAL_MS = int(1000 / TARGET_FPS)
+
+# ---------------------------------------------------------
+# OCR SETTINGS (EasyOCR)
+# ---------------------------------------------------------
+OCR_ENABLED = True
+OCR_ENGINE = "easyocr"
+OCR_LANGS = ['en']
+
+# Minimum OCR confidence
+OCR_CONF_THRESHOLD = 0.40
+
+# Minimum crop size for OCR
+OCR_MIN_W = 30
+OCR_MIN_H = 12
+
+# OCR preprocessing settings
+OCR_PREPROCESS = {
+    "grayscale": True,
+    "contrast": True,
+    "sharpen": False,
+    "resize_scale": 2.0,
+}
+
+# ---------------------------------------------------------
+# ENSURE SNAPSHOT FOLDER EXISTS
+# ---------------------------------------------------------
+SNAPSHOT_DIR.mkdir(exist_ok=True)
+
+
+================================================================================
+FILE: .\src\detector.py
+================================================================================
+
+# src/detector.py
+
+from ultralytics import YOLO
+import torch
+import numpy as np
+import cv2
+import easyocr
+from pathlib import Path
+import re
+
+from src.config import (
+    VEHICLE_MODEL_PATH,
+    PLATE_MODEL_PATH,
+    INFER_SIZE,
+    CONF_THRESHOLD,
+    IOU_THRESHOLD,
+    MAX_VEHICLE_DET,
+    OCR_CONF_THRESHOLD,
+    OCR_ENABLED,
+    OCR_MIN_W,
+    OCR_MIN_H,
+)
+
+
+class YOLOWrapper:
+    """
+    Lightweight YOLO wrapper:
+     - vehicle detection
+     - plate detection
+     - EasyOCR reading (RAW grayscale only — no sharpening/thresholding)
+     - minimal cleaning (strip/uppercase)
+     - plate-format validator (non-destructive)
+    """
+
+    def __init__(self, vehicle_model_path: Path = None, plate_model_path: Path = None, device: str = None):
+
+        if device is None:
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.device = device
+
+        vehicle_model_path = vehicle_model_path or VEHICLE_MODEL_PATH
+        plate_model_path   = plate_model_path or PLATE_MODEL_PATH
+
+        # load models
+        self.vehicle_model = YOLO(str(vehicle_model_path))
+        self.plate_model   = YOLO(str(plate_model_path))
+
+        # settings
+        self.infer_size = INFER_SIZE
+        self.conf       = CONF_THRESHOLD
+        self.iou        = IOU_THRESHOLD
+        self.max_det    = MAX_VEHICLE_DET
+        self.ocr_conf   = OCR_CONF_THRESHOLD
+
+        # OCR
+        self.ocr_enabled = OCR_ENABLED
+        self.ocr_reader  = None
+
+        # warm-up for stable FPS
+        dummy = np.zeros((480, 640, 3), dtype=np.uint8)
+        try:
+            self.vehicle_model.predict(dummy, imgsz=self.infer_size, verbose=False)
+            self.plate_model.predict(dummy, imgsz=self.infer_size, verbose=False)
+        except Exception:
+            # ignore warm-up failures (device differences)
+            pass
+
+    # ---------------------------------------------------------
+    def set_ocr_enabled(self, enabled: bool):
+        """Enable/disable OCR and unload reader when disabled."""
+        self.ocr_enabled = enabled
+        if not enabled:
+            self.ocr_reader = None
+        print(f"[YOLO] OCR Enabled = {enabled}")
+
+    # ========================================================
+    # VEHICLE DETECTION
+    # ========================================================
+    def detect_vehicles(self, frame: np.ndarray):
+        """Return list of {xyxy, cls, conf} — uses YOLO predict with imgsz param."""
+        results = self.vehicle_model.predict(
+            frame,
+            imgsz=self.infer_size,
+            conf=self.conf,
+            iou=self.iou,
+            max_det=self.max_det,
+            device=self.device,
+            verbose=False
+        )
+
+        out = []
+        if len(results) and len(results[0].boxes):
+            boxes   = results[0].boxes
+            xyxy    = boxes.xyxy.cpu().numpy()
+            cls_arr = boxes.cls.cpu().numpy()
+            confs   = boxes.conf.cpu().numpy()
+
+            for i in range(len(xyxy)):
+                x1, y1, x2, y2 = map(int, xyxy[i])
+                out.append({
+                    "xyxy": (x1, y1, x2, y2),
+                    "cls": int(cls_arr[i]),
+                    "conf": float(confs[i])
+                })
+
+        return out
+
+    # ========================================================
+    # PLATE DETECTION
+    # ========================================================
+    def detect_plates_in_crop(self, crop: np.ndarray):
+        """Detect plate boxes inside a cropped vehicle image (returns local xyxy and conf)."""
+        if crop is None or crop.size == 0:
+            return []
+
+        h, w = crop.shape[:2]
+        if h < 20 or w < 20:
+            return []
+
+        results = self.plate_model.predict(
+            crop,
+            imgsz=self.infer_size,
+            conf=self.conf,
+            iou=self.iou,
+            max_det=5,
+            device=self.device,
+            verbose=False
+        )
+
+        out = []
+        if len(results) and len(results[0].boxes):
+            boxes = results[0].boxes
+            xyxy  = boxes.xyxy.cpu().numpy()
+            confs = boxes.conf.cpu().numpy()
+
+            for i in range(len(xyxy)):
+                x1, y1, x2, y2 = map(int, xyxy[i])
+                out.append({
+                    "xyxy": (x1, y1, x2, y2),
+                    "conf": float(confs[i])
+                })
+
+        return out
+
+    # ========================================================
+    # CLEAN / VALIDATE OCR TEXT (NON-DESTRUCTIVE)
+    # ========================================================
+    def clean_text(self, text: str):
+        """
+        Minimal cleaning: strip, remove spaces/dashes, keep only alnum, uppercase.
+        Does NOT attempt to guess or replace characters.
+        """
+        if not text:
+            return None
+        text = text.strip().replace(" ", "").replace("-", "")
+        text = ''.join(ch for ch in text if ch.isalnum())
+        return text.upper()
+
+    def is_valid_plate(self, text: str):
+        """
+        Permissive validator for common Indian plate patterns.
+        Returns True if cleaned text matches pattern like:
+           AA NN AA N{1,4}  (e.g. KA19MR1084)
+        This function is only a validator — it does not alter text.
+        """
+        if not text:
+            return False
+        t = self.clean_text(text)
+        # Pattern: 2 letters, 1-2 digits, 1-2 letters, 1-4 digits
+        pattern = r'^[A-Z]{2}\d{1,2}[A-Z]{1,2}\d{1,4}$'
+        return re.match(pattern, t) is not None
+
+    # ========================================================
+    # EASYOCR — RAW (NO PREPROCESSING)
+    # ========================================================
+    def read_plate_text(self, crop: np.ndarray):
+        """
+        Read plate text using EasyOCR with RAW grayscale input (no sharpen/threshold).
+        Returns cleaned string if confidence >= threshold, otherwise None.
+        """
+        if not self.ocr_enabled:
+            return None
+
+        if crop is None or crop.size == 0:
+            return None
+
+        h, w = crop.shape[:2]
+        if w < OCR_MIN_W or h < OCR_MIN_H:
+            return None
+
+        # lazy load EasyOCR
+        if self.ocr_reader is None:
+            print("[EasyOCR] Loading...")
+            self.ocr_reader = easyocr.Reader(['en'], gpu=torch.cuda.is_available())
+            print("[EasyOCR] Ready")
+
+        # raw grayscale only
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+
+        try:
+            results = self.ocr_reader.readtext(gray)
+        except Exception:
+            return None
+
+        if not results:
+            return None
+
+        # pick best confidence candidate
+        best_text = None
+        best_conf = -1.0
+        for (_, text, conf) in results:
+            if conf > best_conf:
+                best_text = text
+                best_conf = conf
+
+        if best_text is None or best_conf < self.ocr_conf:
+            return None
+
+        return self.clean_text(best_text)
+
+
+================================================================================
+FILE: .\src\icon_loader.py
+================================================================================
+
+# src/icon_loader.py
+from pathlib import Path
+from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor
+from PyQt5.QtCore import QSize
+
+try:
+    from PyQt5.QtSvg import QSvgRenderer
+    _HAS_SVG = True
+except Exception:
+    _HAS_SVG = False
+
+from src.theme_manager import current_theme   # <<< IMPORTANT
+
+
+ICONS_DIR = Path(__file__).resolve().parent.parent / "assets" / "icons"
+
+
+def _get_icon_path(name: str) -> Path:
+    """Return actual icon path by trying svg → png → jpg → ico."""
+    for ext in ("svg", "png", "jpg", "ico"):
+        p = ICONS_DIR / f"{name}.{ext}"
+        if p.exists():
+            return p
+    raise FileNotFoundError(f"Icon not found: {name} in {ICONS_DIR}")
+
+
+def _theme_color() -> str:
+    """Return the tint color based on current theme."""
+    return "#000000" if current_theme == "LIGHT" else "#FFFFFF"
+
+
+def load_icon(name: str, size: QSize = QSize(22, 22)) -> QIcon:
+    """
+    Load an icon automatically tinted for the current theme.
+    No need to pass the color manually anymore.
+    """
+    color = _theme_color()   # <<< AUTO THEME-BASED COLOR
+
+    path = _get_icon_path(name)
+
+    # Simple non-svg case
+    if path.suffix.lower() != ".svg":
+        # Rasterize and tint
+        src = QPixmap(str(path)).scaled(size.width(), size.height())
+        if color is None:
+            return QIcon(src)
+
+        # Apply tint
+        tinted = QPixmap(size)
+        tinted.fill(QColor(0, 0, 0, 0))
+        p = QPainter(tinted)
+        p.drawPixmap(0, 0, src)
+        p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        p.fillRect(tinted.rect(), QColor(color))
+        p.end()
+        return QIcon(tinted)
+
+    # SVG case
+    pix = QPixmap(size)
+    pix.fill(QColor(0, 0, 0, 0))
+
+    painter = QPainter(pix)
+    try:
+        if _HAS_SVG:
+            svg = QSvgRenderer(str(path))
+            svg.render(painter)
+            painter.end()
+
+            # Tint SVG
+            tinted = QPixmap(size)
+            tinted.fill(QColor(0, 0, 0, 0))
+            p2 = QPainter(tinted)
+            p2.drawPixmap(0, 0, pix)
+            p2.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            p2.fillRect(tinted.rect(), QColor(color))
+            p2.end()
+            return QIcon(tinted)
+        else:
+            painter.end()
+            return QIcon(str(path))
+
+    except Exception:
+        try:
+            painter.end()
+        except:
+            pass
+        return QIcon(str(path))
+
+
+================================================================================
+FILE: .\src\ocr_reader.py
+================================================================================
+
+# src/ocr_reader.py
+
+import cv2
+import numpy as np
+from paddleocr import PaddleOCR
+from typing import Tuple, Optional
+from .config import OCR_CONF_THRESHOLD, OCR_PREPROCESS, OCR_MIN_W, OCR_MIN_H
+
+_reader = None
+
+def get_reader():
+    global _reader
+    if _reader is None:
+        _reader = PaddleOCR(lang='en')
+    return _reader
+
+
+# ---------------- Preprocessing ----------------
+def preprocess_plate(crop: np.ndarray) -> np.ndarray:
+    if crop is None or crop.size == 0:
+        return crop
+
+    img = crop.copy()
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+    scale = float(OCR_PREPROCESS.get("resize_scale", 2.0))
+    new_w = max(1, int(gray.shape[1] * scale))
+    new_h = max(1, int(gray.shape[0] * scale))
+    gray = cv2.resize(gray, (new_w, new_h), interpolation=cv2.INTER_CUBIC)
+
+    if OCR_PREPROCESS.get("contrast", True):
+        clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+        gray = clahe.apply(gray)
+
+    if OCR_PREPROCESS.get("sharpen", True):
+        blur = cv2.GaussianBlur(gray, (0, 0), sigmaX=3, sigmaY=3)
+        gray = cv2.addWeighted(gray, 1.5, blur, -0.5, 0)
+
+    if OCR_PREPROCESS.get("adaptive_threshold", False):
+        gray = cv2.adaptiveThreshold(
+            gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY, 11, 2
+        )
+
+    return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+
+
+# ---------------- Clean Text ----------------
+def clean_plate_text(raw: str) -> str:
+    if not raw:
+        return ""
+
+    raw = raw.upper().replace(" ", "")
+    return "".join(ch for ch in raw if ch.isalnum())
+
+
+# ---------------- PaddleOCR Wrapper ----------------
+def read_plate(crop: np.ndarray) -> Tuple[Optional[str], float]:
+    if crop is None or crop.size == 0:
+        return None, 0.0
+
+    h, w = crop.shape[:2]
+    if w < OCR_MIN_W or h < OCR_MIN_H:
+        return None, 0.0
+
+    pre = preprocess_plate(crop)
+    reader = get_reader()
+    rgb = cv2.cvtColor(pre, cv2.COLOR_BGR2RGB)
+
+    try:
+        result = reader.ocr(rgb)
+    except Exception:
+        return None, 0.0
+
+    if not result or not result[0]:
+        return None, 0.0
+
+    item = result[0][0]   # First OCR result
+
+    # ---- SAFE AUTO FORMAT DETECTION ----
+    text = None
+    conf = 0.0
+
+    # Format A: [bbox, [text, conf]]
+    if isinstance(item[1], (list, tuple)) and len(item[1]) == 2:
+        text, conf = item[1]
+
+    # Format B: [bbox, text, conf]
+    elif len(item) >= 3:
+        text = item[1]
+        conf = float(item[2])
+
+    # Last-resort fallback
+    else:
+        try:
+            text = item[-2]
+            conf = float(item[-1])
+        except:
+            return None, 0.0
+
+    text = clean_plate_text(text)
+    if not text:
+        return None, 0.0
+
+    if conf >= OCR_CONF_THRESHOLD:
+        return text, float(conf)
+    else:
+        return None, float(conf)
+
+
+================================================================================
+FILE: .\src\svg_icon.py
+================================================================================
+
+# src/svg_icon.py
+
+from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor
+from PyQt5.QtSvg import QSvgRenderer
+from PyQt5.QtCore import Qt, QSize
+
+def load_svg_tinted(path, size=24, color="#FFFFFF"):
+    """
+    Loads an SVG and applies tint coloring so icons work in light/dark mode.
+    """
+
+    if not path:
+        return QIcon()
+
+    renderer = QSvgRenderer(str(path))
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+
+    painter = QPainter(pixmap)
+    renderer.render(painter)
+    painter.end()
+
+    # tint the pixmap
+    tinted = QPixmap(pixmap.size())
+    tinted.fill(Qt.transparent)
+
+    painter = QPainter(tinted)
+    painter.setCompositionMode(QPainter.CompositionMode_Source)
+    painter.drawPixmap(0, 0, pixmap)
+
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(tinted.rect(), QColor(color))
+    painter.end()
+
+    return QIcon(tinted)
+
+
+================================================================================
+FILE: .\src\theme_manager.py
+================================================================================
+
+"""
+Material UI themed stylesheet manager with theme change broadcasting.
+"""
+
+from PyQt5.QtCore import Qt, QObject, pyqtSignal
+
+# ---------------------------------------------------------
+# THEME SIGNAL DISPATCHER
+# ---------------------------------------------------------
+class _ThemeDispatcher(QObject):
+    theme_changed = pyqtSignal(str)   # emits "DARK" or "LIGHT"
+
+dispatcher = _ThemeDispatcher()
+
+# Widgets that want theme updates
+_registered_widgets = []
+
+def register_widget(widget):
+    """
+    Any window or widget that must react to theme changes
+    should call:  theme_manager.register_widget(self)
+
+    The widget must have a method: update_theme()
+    """
+    if widget not in _registered_widgets:
+        _registered_widgets.append(widget)
+
+
+# ---------------------------------------------------------
+# CURRENT THEME
+# ---------------------------------------------------------
+current_theme = "DARK"
+
+# ---------------------------------------------------------
+# MATERIAL LIGHT THEME
+# ---------------------------------------------------------
+LIGHT_THEME = """
+QWidget {
+    background: #FAFAFA;
+    color: #1A1A1A;
+    font-family: "Segoe UI", "Roboto", "Arial";
+    font-size: 13px;
+}
+QPushButton {
+    background-color: #FFFFFF;
+    color: #1A1A1A;
+    border: 1px solid rgba(0,0,0,0.10);
+    border-radius: 10px;
+    padding: 8px 12px;
+}
+QPushButton:hover {
+    background-color: #F5F5F5;
+}
+QPushButton:pressed {
+    background-color: #E9E9E9;
+}
+QLineEdit, QDateEdit, QComboBox, QTextEdit {
+    background-color: #FFFFFF;
+    color: #1A1A1A;
+    border: 1px solid rgba(0,0,0,0.12);
+    border-radius: 8px;
+    padding: 6px;
+}
+QTableWidget {
+    background-color: #FFFFFF;
+    color: #1A1A1A;
+    gridline-color: rgba(0,0,0,0.12);
+    selection-background-color: #E3F2FD;
+}
+QHeaderView::section {
+    background-color: #F1F1F1;
+    color: #1A1A1A;
+    padding: 8px;
+    font-size: 13px;
+    border-bottom: 1px solid rgba(0,0,0,0.10);
+}
+"""
+
+# ---------------------------------------------------------
+# MATERIAL DARK THEME
+# ---------------------------------------------------------
+DARK_THEME = """
+QWidget {
+    background-color: #121212;
+    color: #EEEEEE;
+    font-family: "Segoe UI", "Roboto", "Arial";
+    font-size: 13px;
+}
+QPushButton {
+    background-color: #1E1E1E;
+    color: #EEEEEE;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px;
+    padding: 8px 12px;
+}
+QPushButton:hover {
+    background-color: #272727;
+}
+QPushButton:pressed {
+    background-color: #1A1A1A;
+}
+QLineEdit, QDateEdit, QComboBox, QTextEdit {
+    background-color: #1E1E1E;
+    color: #EEEEEE;
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 8px;
+    padding: 6px;
+}
+QTableWidget {
+    background-color: #1A1A1A;
+    color: #EEEEEE;
+    gridline-color: rgba(255,255,255,0.10);
+    selection-background-color: rgba(33,150,243,0.25);
+}
+QHeaderView::section {
+    background-color: #242424;
+    color: #EEEEEE;
+    padding: 8px;
+    font-size: 13px;
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+}
+"""
+
+# ---------------------------------------------------------
+# APPLY THEME + BROADCAST
+# ---------------------------------------------------------
+def apply_theme(app, theme="DARK"):
+    global current_theme
+    theme = theme.upper()
+
+    if theme not in ("LIGHT", "DARK"):
+        theme = "DARK"
+
+    current_theme = theme
+
+    # Set stylesheet
+    if theme == "LIGHT":
+        app.setStyleSheet(LIGHT_THEME)
+    else:
+        app.setStyleSheet(DARK_THEME)
+
+    # Notify ALL windows
+    dispatcher.theme_changed.emit(theme)
+
+    # Also call update_theme() on any registered widget
+    for w in _registered_widgets:
+        if hasattr(w, "update_theme"):
+            try:
+                w.update_theme()
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------
+# EXTRA HELPERS
+# ---------------------------------------------------------
+def get_table_style():
+    if current_theme == "LIGHT":
+        return """
+        QHeaderView::section {
+            background-color: #F0F0F0;
+            color: #1A1A1A;
+        }
+        QTableWidget {
+            background-color: #FFFFFF;
+            color: #1A1A1A;
+        }
+        """
+    else:
+        return """
+        QHeaderView::section {
+            background-color: #1F1F1F;
+            color: #EEEEEE;
+        }
+        QTableWidget {
+            background-color: #181818;
+            color: #EEEEEE;
+        }
+        """
+
+
+def get_widget_style():
+    return "color: #1A1A1A;" if current_theme == "LIGHT" else "color: #EEEEEE;"
+
+
+================================================================================
+FILE: .\src\theme_styles.py
+================================================================================
+
+# src/theme_styles.py
+
+LIGHT_TABLE_STYLE = """
+QTableWidget {
+    background-color: #ffffff;
+    color: #000000;
+    gridline-color: #cccccc;
+}
+QHeaderView::section {
+    background-color: #eaeaea;
+    color: #000000;
+    padding: 6px;
+    font-size: 14px;
+    border: 1px solid #cccccc;
+}
+QTableCornerButton::section {
+    background-color: #eaeaea;
+    border: 1px solid #cccccc;
+}
+"""
+
+DARK_TABLE_STYLE = """
+QTableWidget {
+    background-color: #1e1e1e;
+    color: white;
+    gridline-color: #444444;
+}
+QHeaderView::section {
+    background-color: #2b2b2b;
+    color: white;
+    padding: 6px;
+    font-size: 14px;
+    border: 1px solid #444444;
+}
+QTableCornerButton::section {
+    background-color: #2b2b2b;
+    border: 1px solid #444444;
+}
+"""
+
+
+================================================================================
+FILE: .\src\utils.py
+================================================================================
+
+# src/utils.py
+
+import cv2
+import numpy as np
+from datetime import datetime
+from pathlib import Path
+
+from src.config import SNAPSHOT_DIR
+
+# Ensure snapshot folder exists
+SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ---------------------------------------------------------
+# CLEAN YOLO-STYLE VEHICLE BOX + LABEL (WHITE BG + BLUE TEXT)
+# ---------------------------------------------------------
+def draw_vehicle_box(img, xyxy, label="vehicle", color=(255, 255, 255), thickness=2):
+    """
+    Draws a clean bounding box + label exactly like a YOLO UI box.
+    White rectangle with blue text on top.
+    """
+    x1, y1, x2, y2 = xyxy
+
+    # Main bounding box (white)
+    cv2.rectangle(img, (x1, y1), (x2, y2), color, thickness)
+
+    # Compute label text size
+    (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
+
+    # Label background box
+    cv2.rectangle(
+        img,
+        (x1, y1 - th - 10),
+        (x1 + tw + 10, y1),
+        (255, 255, 255),  # white background
+        -1                # filled
+    )
+
+    # Text (blue)
+    cv2.putText(
+        img,
+        label,
+        (x1 + 5, y1 - 5),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (255, 0, 0),   # blue
+        2,
+        cv2.LINE_AA
+    )
+
+
+# ---------------------------------------------------------
+# SIMPLE PLATE BOX (YELLOW)
+# ---------------------------------------------------------
+def draw_plate_box(img, xyxy, color=(0, 255, 255), thickness=2):
+    """
+    Draws a simple yellow rectangle around the detected number plate.
+    """
+    x1, y1, x2, y2 = xyxy
+    cv2.rectangle(img, (x1, y1), (x2, y2), color, thickness)
+
+
+# ---------------------------------------------------------
+# SAVE SNAPSHOT WITH TIMESTAMP
+# ---------------------------------------------------------
+def save_snapshot(frame, prefix="snapshot"):
+    """
+    Saves a snapshot image inside snapshots/ folder.
+    """
+    file_path = SNAPSHOT_DIR / f"{prefix}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.jpg"
+    cv2.imwrite(str(file_path), frame)
+    return file_path
+
+
+# ---------------------------------------------------------
+# CONVERT BGR IMAGE TO QIMAGE FOR PYQT DISPLAY
+# ---------------------------------------------------------
+def bgr_to_qimage(frame):
+    """
+    Convert OpenCV BGR frame → QImage for PyQt video preview.
+    """
+    from PyQt5.QtGui import QImage
+
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    h, w, ch = rgb.shape
+    bytes_per_line = ch * w
+
+    return QImage(rgb.data, w, h, bytes_per_line, QImage.Format_RGB888).copy()
+
+
+================================================================================
+FILE: .\src\__init__.py
+================================================================================
+

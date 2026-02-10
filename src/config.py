@@ -1,15 +1,14 @@
-# src/config.py
 """
-Global configuration for YOLO models, camera, paths, FPS settings, and OCR.
+Global configuration for YOLO models, camera, FPS settings, and OCR.
 """
 
 from pathlib import Path
 import torch
 
 # ---------------------------------------------------------
-# BASE PROJECT PATH
+# BASE PROJECT PATHS
 # ---------------------------------------------------------
-BASE_DIR = Path(__file__).resolve().parents[1]    # YOLO_Realtime/
+BASE_DIR = Path(__file__).resolve().parents[1]
 APP_DIR = BASE_DIR / "app"
 SRC_DIR = BASE_DIR / "src"
 MODELS_DIR = BASE_DIR / "models"
@@ -19,7 +18,7 @@ DETECTIONS_DB = BASE_DIR / "detections.db"
 # ---------------------------------------------------------
 # YOLO MODEL FILES
 # ---------------------------------------------------------
-VEHICLE_MODEL_FILE = "vehicle_yolov8s_best_v2.pt"    # your latest vehicle model
+VEHICLE_MODEL_FILE = "vehicle_yolov8s_best_v2.pt"
 PLATE_MODEL_FILE   = "license_plate_recognition_v1.pt"
 
 VEHICLE_MODEL_PATH = MODELS_DIR / VEHICLE_MODEL_FILE
@@ -28,47 +27,52 @@ PLATE_MODEL_PATH   = MODELS_DIR / PLATE_MODEL_FILE
 # ---------------------------------------------------------
 # CAMERA SETTINGS
 # ---------------------------------------------------------
-DEFAULT_CAMERA_URL = "http://xxx.xxx.xx.xxx:xxxx/video"   # Your DroidCam URL
+DEFAULT_CAMERA_URL = "http://xxx.xxx.xx.xxx:xxxx/video"
 
 # ---------------------------------------------------------
-# YOLO INFERENCE SETTINGS
+# YOLO INFERENCE SETTINGS (Optimized for Moving Vehicles)
 # ---------------------------------------------------------
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-INFER_SIZE = 640          # image size for inference
-CONF_THRESHOLD = 0.35      # detection confidence for vehicles & plates
-IOU_THRESHOLD = 0.5
 
-MAX_VEHICLE_DET = 10       # maximum detections per frame
+# Let YOLO internally resize to 640 for accuracy
+INFER_SIZE = 640
+
+# Motion-friendly thresholds
+CONF_THRESHOLD = 0.20
+IOU_THRESHOLD  = 0.30
+
+# Allow more bounding boxes in heavy traffic
+MAX_VEHICLE_DET = 20
 
 # ---------------------------------------------------------
 # FPS CONTROL
 # ---------------------------------------------------------
-TARGET_FPS = 12            # Timer-driven frame processing
+TARGET_FPS = 20
 TIMER_INTERVAL_MS = int(1000 / TARGET_FPS)
 
 # ---------------------------------------------------------
-# SNAPSHOTS
+# OCR SETTINGS (EasyOCR)
 # ---------------------------------------------------------
-SNAPSHOT_DIR.mkdir(exist_ok=True)
-
-# ---------------------------------------------------------
-# OCR / EASYOCR SETTINGS
-# ---------------------------------------------------------
-# OCR languages (Indian number plates = alphanumeric, so 'en' is enough)
+OCR_ENABLED = True
+OCR_ENGINE = "easyocr"
 OCR_LANGS = ['en']
 
-# Only accept OCR text if confidence >= this threshold
-OCR_CONF_THRESHOLD = 0.45
+# Minimum OCR confidence
+OCR_CONF_THRESHOLD = 0.40
 
-# Preprocessing settings for OCR
-OCR_PREPROCESS = {
-    "sharpen": True,         # increase clarity
-    "contrast": True,        # CLAHE enhancement
-    "resize_scale": 2.0,     # enlarge crop ×2 before OCR
-    "grayscale": True,       # convert to grayscale first
-    "adaptive_threshold": False  # optional, turned off for now
-}
-
-# Skip OCR if crop is too small
+# Minimum crop size for OCR
 OCR_MIN_W = 30
 OCR_MIN_H = 12
+
+# OCR preprocessing settings
+OCR_PREPROCESS = {
+    "grayscale": True,
+    "contrast": True,
+    "sharpen": False,
+    "resize_scale": 2.0,
+}
+
+# ---------------------------------------------------------
+# ENSURE SNAPSHOT FOLDER EXISTS
+# ---------------------------------------------------------
+SNAPSHOT_DIR.mkdir(exist_ok=True)

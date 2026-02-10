@@ -1,135 +1,187 @@
-PROJECT SUMMARY – VERSION 5 (V5)
-
-YOLO_Realtime – High-Performance Vehicle + License Plate Detection System
-with Tracking, OCR, Async Database, Theming, and Modern UI
-
-Version 5 is the most advanced, stable, optimized and feature-rich version of the project.
-It includes:
-
-Multi-model YOLO detection
-
-Tracking + Kalman filter
-
-PaddleOCR lazy-loading
-
-Async database writing thread
-
-Fully theme-aware UI (Light / Dark Material style)
-
-Vector-icon system (auto-tinted SVG icons)
-
-History dashboard with thumbnails and CSV export
-
-Directory tree generator & auto-code collector
-
-Clean, modular architecture (app + src + assets)
-
-Massive performance improvements
-
-Very stable for long runtime
-
-Supports mobile camera streaming via IP (DroidCam)
-
-Advanced plate text correction (Indian plate patterns)
-
-This is production-quality engineering with multiple subsystems optimized to work together.
-
-1. PROJECT DIRECTORY STRUCTURE (V5)
-YOLO_Realtime/
+1. PROJECT DIRECTORY STRUCTURE (V6)
+YOLO_Realtime
 │
-├── PROJECT_EXPORT.txt
-├── run.py
-├── detections.db
-├── readme.txt
-├── requirements.txt
+├── run.py                          # Main entry, starts splash → main window
+├── PROJECT_EXPORT.txt              # Auto-generated project tree + code
+├── ALL_CODE_COMBINED.txt           # Combined source file
+├── Generate_structure.py           # Directory tree generator
+├── collect_all_code.py             # Dumps all .py files into one text
+├── detections.db                   # SQLite DB (users + plate history)
 │
-├── assets/
-│   └── icons/                     # Theme-aware SVG icons
-│
-├── app/                           # UI Layer (PyQt5 Windows)
+├── app/                            # Application UI windows
 │   ├── main_window.py
 │   ├── detect_window.py
 │   ├── history_window.py
-│   ├── database.py
-│   ├── diagram.py
 │   ├── image_viewer.py
+│   ├── database.py
+│   ├── splash_screen.py
+│   ├── diagram.py
 │   └── __init__.py
 │
-├── src/                           # Backend & Core Logic
+├── src/                            # Core logic (models, OCR, themes, utils)
 │   ├── config.py
 │   ├── detector.py
 │   ├── ocr_reader.py
-│   ├── icon_loader.py
-│   ├── svg_icon.py
 │   ├── theme_manager.py
 │   ├── theme_styles.py
-│   ├── tracker.py
 │   ├── utils.py
+│   ├── icon_loader.py
+│   ├── svg_icon.py
 │   └── __init__.py
 │
-├── models/
+├── models/                         # YOLO models
 │   ├── vehicle_yolov8s_best_v1.pt
 │   ├── vehicle_yolov8s_best_v2.pt
 │   └── license_plate_recognition_v1.pt
 │
 ├── detections/
-│   ├── frames/                    # Full-frame annotated images
-│   └── plates/                    # Cropped plate images
+│   ├── frames                      # Fullframe images saved by DB writer
+│   └── plates                      # Plate crops
 │
-├── snapshots/                     # Manual snapshots from UI
+├── snapshots/                      # Manual snapshots saved by UI
+├── assets/icons                    # UI Icons (theme-aware SVGs)
+├── assets/splash/retrowave.gif     # Splash screen animation
 │
-├── input_videos/
-│
-├── number_plate/ocr_samples/
-│
-├── collect_all_code.py
-└── generate_tree_and_collect_code.py
+├── input_videos                    # Optional test videos
+├── number_plate/ocr_samples        # OCR reference images
+├── readme.txt
+└── requirements.txt
 
-2. HIGH-LEVEL ARCHITECTURE
+2. APPLICATION WORKFLOW OVERVIEW
+Startup Flow
 
-V5 uses a clean, modular, layered architecture:
+run.py applies the Dark theme.
 
-A. UI Layer (app/)
+Shows Animated GIF splash screen (Retrowave style).
 
-PyQt5 GUI windows
+Loads Main Window after splash.
 
-Live video display
+3. MAIN UI WINDOWS (app/)
+3.1 splash_screen.py
 
-Theme synchronization
+Frameless animated splash screen.
 
-Thumbnail grid history viewer
+Shows GIF + title + copyright.
 
-Filters, delete, export to CSV
+Auto closes after specified duration.
 
-Vector icon loading (auto theme tinting)
+3.2 main_window.py
 
-B. Backend Core (src/)
+Central dashboard with:
 
-YOLO vehicle detection
+Buttons:
 
-YOLO plate detection
+Start Detection → opens DetectWindow
 
-PaddleOCR plate reading
+Open Snapshots → opens folder
 
-Automatic text correction (Indian plate rules)
+View Plate History → opens HistoryWindow
 
-Tracking (Kalman filter + IoU matching)
+Toggle Theme → Light/Dark theme switching
 
-Utility functions (drawing, snapshots, QImage conversion)
+Features:
 
-Centralized configuration
+Auto-updates icons depending on theme
 
-Theme management and broadcasting
+Window centering
 
-C. Storage Layer (SQLite + file system)
+Smooth theme broadcast to child windows
 
-Asynchronous DB insertion (thread-safe, non-blocking)
+3.3 detect_window.py (LIVE YOLO FEED)
+
+A large, feature-rich window:
+
+Highlights
+
+Real-time YOLOv8 vehicle detection
+
+Real-time YOLOv8 plate detection
+
+OCR (EasyOCR / PaddleOCR depending on mode)
+
+Plate text stabilization using segment locking technique
+
+Watermarked preview: “AutoVision Pro @Oscar”
+
+Live FPS counter
+
+Vehicle count
+
+Snapshot saving
+
+Window centering
+
+Theme-aware icons
+
+Clock display
+
+DetectionsWorker Thread
+
+Runs independently:
+
+Maintains stable FPS
+
+Performs vehicle detection
+
+Plate detection inside each vehicle
+
+OCR with cleaning
+
+Emits signals for:
+
+New frame
+
+Status
+
+FPS
+
+Vehicle count
+
+OCR text
+
+Avoids blocking UI using:
+
+QThread
+
+Sleep based on target FPS
+
+Async DB saves
+
+3.4 history_window.py
+
+Sophisticated UI for viewing saved plate data.
+
+Features:
+
+Search by plate text
+
+Filter by:
+
+Date range
+
+Vehicle type
+
+CSV export
+
+Delete selected records
+
+Thumbnails for full frame and plate crop
+
+Double-click to enlarge images
+
+Theme-aware icons and styling
+
+Auto-resized columns
 
 Stores:
 
+Plate image
+
 Full frame
 
-Plate crop
+Plate text
+
+Confidence
 
 Vehicle type
 
@@ -137,252 +189,123 @@ Track ID
 
 Timestamp
 
-OCR text
+Record ID
 
-Automatic cleanup on delete
+3.5 image_viewer.py
 
-3. KEY MODULES AND THEIR RESPONSIBILITIES
-3.1 run.py
+Minimal window for viewing full-size images.
 
-Starts PyQt5 app
+Supports resizing
 
-Applies theme
+Fit-to-window mode
 
-Opens MainWindow
+3.6 database.py
 
-3.2 app/main_window.py
+Handles all database operations.
 
-Central home dashboard.
+Key components:
+Tables
 
-Features:
+users – login credentials
 
-Start detection
+plate_history – detection results
 
-Open snapshots
+Asynchronous DB writer
 
-View history
+Uses a background thread (AsyncDBWriter)
 
-Toggle theme
+Saves:
 
-Auto icon recoloring
+Full frame
 
-Prevent duplicate detection windows
+Plate crop
 
-Safe window creation and cleanup
+Metadata
 
-3.3 app/detect_window.py
-Contains two parts:
+Prevents UI and detection lag
 
-A. DetectionWorker (QThread)
-B. DetectWindow (UI)
+Functions
 
-A. Background Detection Thread:
+register_user
 
-Opens IP camera (DroidCam)
+validate_user
 
-Runs YOLO vehicle detection
+save_plate_history (async)
 
-Tracks vehicles (Kalman filter + IoU)
+get_history
 
-Runs YOLO plate detection within each vehicle crop
+delete_plate_history
 
-Lazy-loading PaddleOCR
+close
 
-Corrects OCR text
+4. CORE ENGINE (src/)
+4.1 detector.py (YOLO Wrapper)
 
-Limits OCR calls (anti-freeze strategy)
+Controls detection pipeline.
 
-Avoids duplicate DB writes using:
+Performs:
 
-Per-track cooldown
+YOLO vehicle detection
 
-Last saved text caching
+YOLO plate detection
 
-Saves both:
+OCR using EasyOCR (raw grayscale)
 
-full frame
+Basic plate validation
 
-plate crop
+Cleaning and formatting
 
-B. UI:
+Notes:
 
-Displays live feed
+Warm-up inference for stable speed
 
-Shows FPS and vehicle count
+Local crop inference
 
-Buttons: Start, Stop, Snapshot
+Filtering small crops
 
-Auto theme-aware buttons
+Plate box scaling
 
-Converts BGR → QImage → QLabel
+4.2 ocr_reader.py (PaddleOCR engine)
 
-Snapshot saving
+Optional OCR pipeline
 
-Handles safe thread stop
+Preprocessing (grayscale, resize, contrast, sharpen)
 
-3.4 app/history_window.py
+Confidence threshold filtering
 
-Powerful searchable dashboard.
+Returns (text, confidence)
 
-Features:
+Provides an alternative OCR engine with higher accuracy.
 
-Plate & frame thumbnails
+4.3 config.py
 
-Auto-tinted icons
+Global config values:
 
-Search by text
+Paths (BASE_DIR, models, snapshots etc.)
 
-Filter by date
+YOLO parameters (conf, IOU, limit)
 
-Filter by vehicle type
+FPS settings
 
-Export CSV
-
-Delete selected entries (DB + file deletion)
-
-Double click → open full image
-
-Custom styled table for light/dark theme
-
-3.5 app/image_viewer.py
-
-Standalone image viewer window:
-
-Large display
-
-Fit-to-window scaling
-
-Responsive on resize
-
-3.6 app/database.py
-Major improvements in V5:
-
-AsyncDBWriter thread → non-blocking writes
-
-Save images atomically
-
-Delete records + related files
-
-Thread-safe connection
-
-Timestamp with microsecond precision
-
-This makes V5 lag-free, even when many plates are detected.
-
-4. BACKEND CORE
-4.1 src/config.py
-
-Centralized configuration file.
-
-Contains:
-
-Base paths
-
-YOLO model paths
+OCR settings (min crop size, threshold)
 
 Camera URL
 
-FPS parameters
+Creates folders if missing
 
-OCR settings
+4.4 theme_manager.py
 
-Preprocessing flags
+Full theme engine with:
 
-Confidence thresholds
+Dark/Light themes
 
-Allows project-wide tuning in a single location.
+Material UI style
 
-4.2 src.detector.py
+Theme signals
 
-This is the heart of the AI system.
+Auto-updating widgets
 
-Key responsibilities:
-
-YOLOv8 vehicle detection
-
-YOLOv8 plate detection
-
-PaddleOCR lazy loading
-
-OCR text extraction + correction
-
-Plate text cleanup rules
-
-State-code correction
-
-Safe detection with auto-scaling
-
-Indian license plate correction logic
-
-V5 introduces:
-
-Replace wrong characters (O→0, I→1, etc.)
-
-Smart cleanup of noisy OCR output
-
-Support for multiple OCR output formats
-
-4.3 src.ocr_reader.py
-
-Standalone OCR pipeline with:
-
-Preprocessing
-
-Contrast enhancement
-
-Sharpening
-
-Resize ×2
-
-Adaptive thresholding (optional)
-
-PaddleOCR wrapper
-
-Text cleaning
-
-Used as an alternative OCR path.
-
-4.4 src.tracker.py
-
-Vehicle tracking module.
-
-Features:
-
-IoU matching
-
-Kalman filtering (8-state model)
-
-Handle missing detection gracefully
-
-Track ID management
-
-Avoid repeated OCR (ocr_done flag)
-
-Smooth bounding boxes
-
-4.5 src.icon_loader.py
-
-Theme-aware automatic icon tinting.
-
-Auto-detect SVG/PNG
-
-Tint pixels depending on theme
-
-Ensures consistency with Material UI themes
-
-4.6 src.theme_manager.py
-
-Full theme management engine.
-
-Two Material-style themes: LIGHT & DARK
-
-Global stylesheet injection
-
-Signal dispatcher to notify all windows
-
-Helper functions for table and widget styling
-
-4.7 src.utils.py
+4.5 utils.py
 
 Utility functions:
 
@@ -394,83 +317,90 @@ Save snapshot
 
 Convert BGR → QImage
 
-5. DETECTION STORAGE
-V5 structure:
+Clean YOLO-style overlay look.
+
+4.6 icon_loader.py / svg_icon.py
+
+Theme-aware icon tinting
+
+Loads SVG + raster icons
+
+Auto color based on theme (white/black)
+
+5. YOLO Models (models/)
+
+Three included models:
+
+vehicle_yolov8s_best_v1.pt
+
+vehicle_yolov8s_best_v2.pt
+
+license_plate_recognition_v1.pt
+
+Used by detector for detection.
+
+6. DATA STORAGE
 detections/
-   frames/
-   plates/
+
+frames/ → full captured frames
+
+plates/ → plate crops (saved by async writer)
+
 snapshots/
 
+Manual snapshots from preview window
 
-Images stored with timestamp filenames:
+detections.db
 
-frame_YYYYMMDD_HHMMSS_micro.jpg
-plate_YYYYMMDD_HHMMSS_micro.jpg
+Stores:
 
-6. PERFORMANCE IMPROVEMENTS IN V5
-Compared to earlier versions, V5 introduces:
-1. Async DB Writer
+User logins
 
-Zero UI freezing
+Plate detection history
 
-Very fast high-FPS performance
+7. AUTOMATION FILES
+Generate_structure.py
 
-2. Lazy OCR Loading
+Generates directory tree
 
-PaddleOCR loads only once
+Saves to directory_structure.txt
 
-No startup lag
+generate_tree_and_collect_code.py
 
-No GUI freeze
+Generates project export
 
-3. OCR Throttling
+Collects all .py files into one large file
 
-max_ocr_per_frame limit
+collect_all_code.py
 
-Per-track cooldown
+Dumps every Python file inside ALL_CODE_COMBINED.txt
 
-Prevents CPU overload
+8. VERSION 6 – KEY FEATURES SUMMARY
 
-4. Tracking + Kalman Smoothing
+Full desktop UI (PyQt5)
 
-Reduces jitter
+Animated splash screen
 
-Improves plate box stability
+Real-time vehicle + plate detection
 
-More reliable cropping
+YOLOv8 inference engine
 
-5. Confident OCR Filtering
+OCR with EasyOCR/PaddleOCR
 
-Removes false positives
+Stable FPS threading
 
-Only high-confidence values stored
+Async DB saving (no lag)
 
-6. Theme-aware icons
+Detailed history window
 
-All icons automatically recolor based on theme
+Thumbnails + image viewer
 
-7. Clean modular architecture
+Live watermark and clock
 
-Perfect folder separation
+Light/Dark mode with icon tinting
 
-Easy debugging
+Modular design (app/, src/)
 
-Expandable
+Auto-clean snapshots
 
-7. NEW MAJOR FEATURES IN V5
-Feature	Description
-PaddleOCR smart pipeline	Indian plate correction rules
-Async DB Writer Thread	Ultra-fast performance
-Kalman Filter Tracking	Smooth bounding boxes
-Tinted SVG icons	Theme-aware dynamic icons
-Smart cooldown-based OCR	Prevents database spam
-More robust plate detection	Avoids small crops
-Enhanced history window	Export + delete + thumbnails
-Material UI theming	Professional look
-Real-time FPS control	Stable FPS
-Tree diagram generator	Auto project documentation
-Full project code exporter	Collect all code into one file
-Safer window recreation	No duplicate windows
-FINAL COPY-PASTE SUMMARY (SHORT VERSION)
-
-Version 5 is a fully modular, production-grade vehicle and license-plate detection system using YOLO, tracking, and OCR. It includes Kalman-based tracking, PaddleOCR text recognition, smart plate correction, async database writing for maximum performance, theme-aware vector icon rendering, and a complete historical dashboard with filtering, preview, export, and deletion. The codebase is fully reorganized into UI (app), backend (src), assets, detections, models, and snapshots, with a centralized global configuration system. V5 is significantly more stable, faster, and richer than all previous versions.
+Export features (CSV, combined code, project tree)

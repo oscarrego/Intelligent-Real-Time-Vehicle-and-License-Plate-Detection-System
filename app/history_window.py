@@ -15,10 +15,9 @@ from PyQt5.QtCore import Qt, QSize, QDate
 from app.database import DatabaseHelper
 from app.image_viewer import ImageViewer
 from src.theme_manager import get_table_style, get_widget_style, current_theme
-from src.icon_loader import load_icon   # <-- THEME-AWARE ICON LOADER
+from src.icon_loader import load_icon   # THEME-AWARE ICON LOADER
 
 THUMB_SIZE = 80
-
 
 VEHICLE_CLASS_MAP = {
     0: "CAR",
@@ -45,23 +44,31 @@ class ClickableLabel(QLabel):
 
 class HistoryWindow(QWidget):
 
-    ICON_SIZE = QSize(22, 22)  # Same size as main window icons
+    ICON_SIZE = QSize(22, 22)
 
     def __init__(self):
         super().__init__()
 
-        self.setWindowTitle("License Plate History")
+        self.setWindowTitle("License Plate History — AutoVision Pro")
         self.setGeometry(300, 180, 1100, 650)
 
         self.db = DatabaseHelper()
         self.all_rows = []
         self.filtered_rows = []
-
         self._viewer = None
 
         self.init_ui()
+        self.center_window()
         self.load_all_rows()
         self.apply_filters_and_refresh()
+
+    # -----------------------------------------------------------
+    def center_window(self):
+        """Center window on screen."""
+        qr = self.frameGeometry()
+        cp = self.screen().availableGeometry().center()
+        qr.moveCenter(cp)
+        self.move(qr.topLeft())
 
     # -----------------------------------------------------------
     def init_ui(self):
@@ -76,13 +83,13 @@ class HistoryWindow(QWidget):
         # ---------------- Toolbar ----------------
         toolbar = QHBoxLayout()
 
-        # Search
+        # Search bar
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("Search plate text...")
         self.search_input.textChanged.connect(self.on_filter_changed)
         toolbar.addWidget(self.search_input)
 
-        # Date filter
+        # Date selectors
         self.date_start = QDateEdit(calendarPopup=True)
         self.date_end = QDateEdit(calendarPopup=True)
         self.date_start.setDisplayFormat("yyyy-MM-dd")
@@ -99,7 +106,7 @@ class HistoryWindow(QWidget):
         toolbar.addWidget(QLabel("To:"))
         toolbar.addWidget(self.date_end)
 
-        # Vehicle filter dropdown
+        # Vehicle type filter
         self.type_combo = QComboBox()
         self.type_combo.addItem("All", None)
         for k in sorted(VEHICLE_CLASS_MAP.keys()):
@@ -107,14 +114,14 @@ class HistoryWindow(QWidget):
         self.type_combo.currentIndexChanged.connect(self.on_filter_changed)
         toolbar.addWidget(self.type_combo)
 
-        # Export CSV button (now an attribute so update_icons can access it)
+        # Export CSV button (store ref)
         self.export_btn = QPushButton("Export CSV")
         self.export_btn.setIcon(load_icon("download"))
         self.export_btn.setIconSize(self.ICON_SIZE)
         self.export_btn.clicked.connect(self.export_csv)
         toolbar.addWidget(self.export_btn)
 
-        # Delete button (now an attribute)
+        # Delete button (store ref)
         self.delete_btn = QPushButton("Delete Selected")
         self.delete_btn.setIcon(load_icon("trash-can"))
         self.delete_btn.setIconSize(self.ICON_SIZE)
@@ -145,7 +152,7 @@ class HistoryWindow(QWidget):
 
         header = self.table.horizontalHeader()
         for i in range(8):
-            if i == 2:
+            if i == 2:  # Plate text column
                 header.setSectionResizeMode(i, QHeaderView.Stretch)
             else:
                 header.setSectionResizeMode(i, QHeaderView.ResizeToContents)
@@ -160,7 +167,7 @@ class HistoryWindow(QWidget):
         rows = self.db.get_history()
         self.all_rows = rows
 
-        # Initialize date limits
+        # Initialize date bounds
         dates = []
         for r in rows:
             try:
@@ -189,11 +196,11 @@ class HistoryWindow(QWidget):
         for r in self.all_rows:
             rec_id, track_id, plate_text, confidence, vehicle_class, timestamp, full_frame, plate_crop = r
 
-            # Search
+            # Text search
             if q and q not in (plate_text or "").upper():
                 continue
 
-            # Date
+            # Date filter
             try:
                 dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S").date()
             except:
@@ -202,7 +209,7 @@ class HistoryWindow(QWidget):
             if not (start_date <= dt <= end_date):
                 continue
 
-            # Vehicle type
+            # Vehicle type filter
             if vtype is not None and int(vehicle_class) != int(vtype):
                 continue
 
@@ -247,7 +254,7 @@ class HistoryWindow(QWidget):
             # Track ID
             self.table.setItem(row_i, 5, QTableWidgetItem(str(track_id)))
 
-            # Timestamp
+            # Timestamp readable
             try:
                 dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
                 readable = dt.strftime("%Y-%m-%d %H:%M:%S")
@@ -255,7 +262,7 @@ class HistoryWindow(QWidget):
                 readable = timestamp
             self.table.setItem(row_i, 6, QTableWidgetItem(readable))
 
-            # Hidden ID
+            # Hidden record ID
             self.table.setItem(row_i, 7, QTableWidgetItem(str(rec_id)))
 
     # -----------------------------------------------------------
@@ -357,24 +364,20 @@ class HistoryWindow(QWidget):
 
     # -----------------------------------------------------------
     def update_icons(self):
-        """
-        Refresh toolbar icons according to current theme.
-        Call this after theme change (MainWindow.reload_icons_for_theme).
-        """
+        """Reload toolbar icons when theme changes."""
         try:
             self.export_btn.setIcon(load_icon("download"))
             self.export_btn.setIconSize(self.ICON_SIZE)
-        except Exception:
+        except:
             pass
 
         try:
             self.delete_btn.setIcon(load_icon("trash-can"))
             self.delete_btn.setIconSize(self.ICON_SIZE)
-        except Exception:
+        except:
             pass
 
     # -----------------------------------------------------------
     def showEvent(self, event):
-        # ensure stylesheet is correct for the currently applied theme
         self.table.setStyleSheet(get_table_style())
         super().showEvent(event)

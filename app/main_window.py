@@ -55,6 +55,11 @@ class MainWindow(QMainWindow):
 
         self.initUI()
 
+        # -----------------------------------------------------------
+        # CENTER WINDOW ON SCREEN
+        # -----------------------------------------------------------
+        self.center_window()
+
         # Register for theme updates
         try:
             if hasattr(theme_manager, "dispatcher"):
@@ -64,6 +69,14 @@ class MainWindow(QMainWindow):
 
         # Initial icon load
         self.reload_icons_for_theme()
+
+    # -----------------------------------------------------------
+    def center_window(self):
+        """Center the main window on the screen."""
+        qr = self.frameGeometry()
+        cp = self.screen().availableGeometry().center()
+        qr.moveCenter(cp)
+        self.move(qr.topLeft())
 
     # -----------------------------------------------------------
     def initUI(self):
