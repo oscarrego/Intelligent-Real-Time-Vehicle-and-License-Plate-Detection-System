@@ -1,5 +1,6 @@
+# app/main_window.py
+
 import sys
-import subprocess
 import os
 import sqlite3
 from PyQt5.QtWidgets import (
@@ -8,6 +9,11 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt
 from app.database import DatabaseHelper
+from app.detect_window import DetectWindow
+from app.history_window import HistoryWindow   # NEW IMPORT
+
+from src import theme_manager
+from src.config import BASE_DIR
 
 
 class MainWindow(QMainWindow):
@@ -17,34 +23,45 @@ class MainWindow(QMainWindow):
         self.db = DatabaseHelper()
         self.setWindowTitle(f"Vehicle Detection - Logged in as {username}")
 
-        # 🔹 Medium-size main window for better visibility
-        self.setGeometry(400, 200, 600, 420)
+        self.setGeometry(400, 200, 600, 480)
 
-        self.setStyleSheet(self.dark_mode_style())
+        self.detect_window = None
+        self.history_window = None
         self.initUI()
 
     def initUI(self):
         layout = QVBoxLayout()
 
-        # 🔹 Buttons
         self.start_btn = QPushButton("🚗 Start Detection")
         self.snapshot_btn = QPushButton("📸 Open Snapshots")
         self.view_users_btn = QPushButton("👥 View Users")
+
+        self.history_btn = QPushButton("📄 View Plate History")   # NEW BUTTON
+
+        self.theme_btn = QPushButton("🌞 Light Mode")
         self.logout_btn = QPushButton("🔒 Logout")
 
-        # Connect actions
-        self.start_btn.clicked.connect(self.start_detection)
+        # Button actions
+        self.start_btn.clicked.connect(self.open_detection_window)
         self.snapshot_btn.clicked.connect(self.open_snapshots)
         self.view_users_btn.clicked.connect(self.view_users)
+        self.history_btn.clicked.connect(self.open_history)   # NEW
+        self.theme_btn.clicked.connect(self.toggle_theme)
         self.logout_btn.clicked.connect(self.logout)
 
-        # 🔹 Set consistent button sizing and layout
-        for btn in [self.start_btn, self.snapshot_btn, self.view_users_btn, self.logout_btn]:
+        # Layout
+        for btn in [
+            self.start_btn,
+            self.snapshot_btn,
+            self.view_users_btn,
+            self.history_btn,       # NEW
+            self.theme_btn,
+            self.logout_btn
+        ]:
             btn.setMinimumHeight(50)
             btn.setCursor(Qt.PointingHandCursor)
             layout.addWidget(btn)
 
-        # 🔹 Add nice spacing and padding
         layout.setContentsMargins(70, 40, 70, 40)
         layout.setSpacing(20)
 
@@ -52,35 +69,46 @@ class MainWindow(QMainWindow):
         container.setLayout(layout)
         self.setCentralWidget(container)
 
-    def start_detection(self):
-        try:
-            detect_script = os.path.join(os.path.dirname(__file__), "realtime_detect.py")
-            subprocess.Popen([sys.executable, detect_script])
-            QMessageBox.information(self, "Started", "Vehicle Detection has Started!")
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to start detection:\n{e}")
+    def toggle_theme(self):
+        app = QApplication.instance()
+
+        if theme_manager.current_theme == "DARK":
+            theme_manager.apply_theme(app, "LIGHT")
+            self.theme_btn.setText("🌙 Dark Mode")
+        else:
+            theme_manager.apply_theme(app, "DARK")
+            self.theme_btn.setText("🌞 Light Mode")
+
+    def open_detection_window(self):
+        if self.detect_window is None:
+            self.detect_window = DetectWindow()
+        self.detect_window.show()
+        self.detect_window.raise_()
+        self.detect_window.activateWindow()
+
+    def open_history(self):
+        """Open the Plate Detection History UI."""
+        self.history_window = HistoryWindow()
+        self.history_window.show()
 
     def open_snapshots(self):
-        """Opens the snapshot folder."""
+        snapshot_dir = BASE_DIR / "snapshots"
+        if not snapshot_dir.exists():
+            QMessageBox.warning(self, "Not Found", "Snapshots folder not found!")
+            return
         try:
-            snapshot_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "snapshots")
-            if not os.path.exists(snapshot_dir):
-                QMessageBox.warning(self, "Not Found", "Snapshots folder not found!")
-                return
-            os.startfile(snapshot_dir)
+            os.startfile(str(snapshot_dir))
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to open folder:\n{e}")
 
     def view_users(self):
-        """Show all users from detections.db in a popup table."""
-        db_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "detections.db")
-        if not os.path.exists(db_path):
+        db_path = BASE_DIR / "detections.db"
+        if not db_path.exists():
             QMessageBox.warning(self, "Database Missing", "detections.db not found!")
             return
 
-        conn = sqlite3.connect(db_path)
+        conn = sqlite3.connect(str(db_path))
         cur = conn.cursor()
-
         try:
             cur.execute("SELECT username FROM users")
             users = cur.fetchall()
@@ -89,7 +117,6 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Error", f"Failed to fetch users:\n{e}")
             return
 
-        # 🔹 User table popup
         dialog = QDialog(self)
         dialog.setWindowTitle("Registered Users")
         dialog.setGeometry(450, 300, 400, 300)
@@ -100,9 +127,6 @@ class MainWindow(QMainWindow):
         table.horizontalHeader().setStretchLastSection(True)
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         table.setEditTriggers(QTableWidget.NoEditTriggers)
-        table.setSelectionBehavior(QTableWidget.SelectRows)
-        table.setSelectionMode(QTableWidget.SingleSelection)
-        table.setStyleSheet(self.dark_mode_style())
 
         table.setRowCount(len(users))
         for i, user in enumerate(users):
@@ -119,46 +143,10 @@ class MainWindow(QMainWindow):
         self.close()
         QMessageBox.information(self, "Logout", "You have been logged out.")
 
-    def dark_mode_style(self):
-        return """
-        QMainWindow, QDialog {
-            background-color: #121212;
-        }
-        QPushButton {
-            background-color: #1e1e1e;
-            color: white;
-            border-radius: 8px;
-            font-size: 15px;
-            font-weight: bold;
-            padding: 10px;
-        }
-        QPushButton:hover {
-            background-color: #2c2c2c;
-        }
-        QPushButton:pressed {
-            background-color: #333333;
-        }
-        QMessageBox {
-            background-color: #202020;
-            color: white;
-        }
-        QTableWidget {
-            background-color: #1c1c1c;
-            color: white;
-            gridline-color: #333;
-        }
-        QHeaderView::section {
-            background-color: #2a2a2a;
-            color: white;
-        }
-        QLabel {
-            color: white;
-            font-size: 15px;
-        }
-        """
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    theme_manager.apply_theme(app, "DARK")
     window = MainWindow("TestUser")
     window.show()
     sys.exit(app.exec_())

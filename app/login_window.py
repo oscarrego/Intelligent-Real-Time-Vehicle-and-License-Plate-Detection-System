@@ -1,59 +1,43 @@
+# app/login_window.py
 import sys
-from PyQt5.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QLabel, QLineEdit, QPushButton, QMessageBox
-)
+from PyQt5.QtWidgets import (QApplication, QWidget, QVBoxLayout, QLabel, QLineEdit, QPushButton, QMessageBox)
 from PyQt5.QtCore import Qt
 from app.database import DatabaseHelper
 from app.main_window import MainWindow
-
 
 class LoginWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.db = DatabaseHelper()
         self.setWindowTitle("Login - Vehicle Detection System")
-
-        # 🔹 Medium-sized window for better readability
         self.setGeometry(500, 250, 500, 350)
-
-        self.setStyleSheet(self.dark_mode_style())
         self.initUI()
 
     def initUI(self):
         layout = QVBoxLayout()
-
         self.label = QLabel("🔐 Please login or register")
         self.label.setAlignment(Qt.AlignCenter)
-
         self.username = QLineEdit()
         self.username.setPlaceholderText("Enter Username")
-
         self.password = QLineEdit()
         self.password.setPlaceholderText("Enter Password")
         self.password.setEchoMode(QLineEdit.Password)
-
         self.login_btn = QPushButton("Login")
         self.register_btn = QPushButton("Register")
-
         self.login_btn.clicked.connect(self.login_user)
         self.register_btn.clicked.connect(self.register_user)
-
         layout.addWidget(self.label)
         layout.addWidget(self.username)
         layout.addWidget(self.password)
         layout.addWidget(self.login_btn)
         layout.addWidget(self.register_btn)
-
-        # 🔹 Add some breathing room around elements
         layout.setContentsMargins(50, 30, 50, 30)
         layout.setSpacing(15)
-
         self.setLayout(layout)
 
     def login_user(self):
         uname = self.username.text().strip()
         pwd = self.password.text().strip()
-
         if self.db.validate_user(uname, pwd):
             QMessageBox.information(self, "Success", f"Welcome back, {uname}!")
             self.open_main_window(uname)
@@ -63,11 +47,9 @@ class LoginWindow(QWidget):
     def register_user(self):
         uname = self.username.text().strip()
         pwd = self.password.text().strip()
-
         if not uname or not pwd:
             QMessageBox.warning(self, "Error", "Please enter username and password.")
             return
-
         if self.db.register_user(uname, pwd):
             QMessageBox.information(self, "Success", "Account created successfully! Please log in.")
         else:
