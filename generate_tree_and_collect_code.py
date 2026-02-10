@@ -90,7 +90,7 @@ def export_all(root_path, final_output_file):
 # ============================================
 
 if __name__ == "__main__":
-    root = r"E:\Project_23_10_2025(v1)"
+    root = r"E:\Export to Git\vehicle-system"
     final_output = os.path.join(root, "PROJECT_EXPORT.txt")
 
     print("Generating project export...\n")

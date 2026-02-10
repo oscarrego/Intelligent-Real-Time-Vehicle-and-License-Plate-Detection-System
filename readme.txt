@@ -1,195 +1,351 @@
-VERSION v1 — PROJECT SUMMARY
-1. Project Structure Overview
+VERSION v2 — FULL TECHNICAL SUMMARY
+1. Project Structure (v2)
 
-Your v1 project contains the following major components:
+Root:
+E:\Project_30_10_2025(v2)\Code_and_Files\YOLO_Realtime
 
-Documentation
+Key Folders and Files
 
-Synopsis, diagram, and first-page files for academic submission.
+app/
 
-Dataset
+database.py — New DB system with users + snapshots
 
-VehicleDataset with train and test folders (intentionally skipped in export).
+login_window.py — New login UI
 
-Core Code
+main_window.py — Main dashboard UI
 
-main.py — The complete Real-Time Detection UI using PyQt5.
+realtime_detect.py — YOLOv8 detection window
 
-database.py — SQLite-based screenshot & detection log manager.
+utils.py — Corrupted/empty (RTF header only)
 
-generate_tree_and_collect_code.py — Utility tool to generate report/export.
+__init__.py
 
-Resources
+__pycache__/
 
-vehicle_model.h5, vehicle_model.keras — ML model files.
+models/best.pt — YOLOv8 trained model
 
-vehicle_detection.db — SQLite database.
+detections.db — SQLite DB for user accounts + snapshots
 
-captures/ — folder storing screenshot images.
+detections/ — Empty folder (intended for future?)
 
-screenshots/ — static screenshots for documentation.
+snapshots/ — Folder for saved detection images
 
-__pycache__ — Python cache.
+input_videos/ — For testing video input
 
-2. Functionality Summary (v1)
-A. Real-Time Detection
+run.py — Application entry point
 
-Your GUI app (main.py):
+generate_tree_and_collect_code.py — Same style as v1
 
-Opens a DroidCam RTSP stream using OpenCV.
+requirements.txt — Python dependencies
 
-Loads a Keras model (vehicle_model.keras).
+PROJECT_EXPORT.txt — Auto-generated combined file
 
-Supports vehicle classes: airplane, boat, car, motorcycle, truck.
+2. Functional Overview (v2)
 
-Performs:
+v2 moves from a single-file PyQt5 application (v1) to a multi-window, multi-module system with authentication and YOLOv8.
 
-Prediction every frame
+Major upgrades compared to v1:
 
-Confidence measurement
+Login + Registration system
 
-Label overlay
+Dashboard Main Window
 
-Progress bar update
+YOLOv8 model (Ultralytics)
 
-Live preview scaling (16:9 forced)
+Frameless, animated detection window
+
+Snapshot saving system
+
+User table viewer
+
+DB redesigned completely
+
+3. Source Code Breakdown (v2)
+A. run.py (Application Entry Point)
+
+Simply loads LoginWindow and runs QApplication.
+
+Main control flow:
+LoginWindow → MainWindow → YOLO Detection Window.
+
+B. app/database.py — Database Layer (NEW SYSTEM)
+Location:
+
+detections.db stored one level above /app.
+
+Tables Created
+
+users
+
+id (PK)
+
+username (unique)
+
+password
+
+snapshots
+
+id
+
+vehicle_name
+
+image_path
+
+timestamp (auto)
+
+Features
+
+User registration
+
+User validation
+
+Snapshot saving
+
+Backward compatible alias add_user()
+
+Opens DB on init
+
+close() method provided
+
+This is a major redesign — replaces v1’s detection_log + captured_screenshots.
+
+C. app/login_window.py — Authentication UI
+Window Features
+
+Username, Password fields
+
+Login button
+
+Register button
+
+Dark mode UI
+
+Message boxes for feedback
+
+Functionality
+
+login_user() validates via database
+
+On success → launches MainWindow(username)
+
+register_user() adds a new account
+
+Password stored in plaintext (security issue but typical for student project)
+
+This is new functionality not present in v1.
+
+D. app/main_window.py — Dashboard Window
+Buttons:
+
+Start Detection
+
+Open Snapshots Folder
+
+View Users (New feature)
+
+Logout
+
+Features
+
+Launches YOLO detection in new subprocess
+
+Uses Python:
+subprocess.Popen([sys.executable, detect_script])
+
+Opens snapshot directory using os.startfile()
+
+View all users:
+
+Reads from detections.db
+
+Opens a QDialog with a QTableWidget
+
+Fully styled dark theme
+
+Security
+
+Usernames are visible to all logged-in users (no restrictions)
+
+E. app/realtime_detect.py — YOLOv8 Detection Window
+New Major Component — Replaces v1 main.py
+Key Features
+
+Uses Ultralytics YOLOv8 (best.pt) for detection
+
+Frameless window
+
+Window drag support
+
+Fullscreen toggle
+
+Drop shadow effects
+
+Animations (start button bounce)
+
+Camera Feed
+
+Hardcoded URL again:
+"http://xxx.xxx.xx.xxx:xxxx/video"
+
+Detection Loop
+
+Timer-based frame updates (QTimer)
+
+YOLO inference each frame
+
+FPS calculation
+
+Vehicle count using bounding boxes
+
+Annotated frame drawn with YOLO’s .plot()
 
 Controls
 
-Pause/Resume detection
+Start Detection
 
-Manual screenshot capture
+Stop
 
-Exit button
+Save Snapshot
 
-Tabs
+Status labels
 
-Live Preview – the video stream + detection overlay.
+FPS counter
 
-Captured Screenshots – a table showing saved captures.
+Vehicle count
 
-3. Database Structure (v1)
-Tables Created Automatically:
+Snapshot Saving
 
-detection_log
+Saves snapshot_YYYYMMDD_HHMMSS.jpg into /snapshots/
 
-Stores temporary predictions (not shown in UI).
+Does NOT save snapshot to database (only saved to filesystem)
 
-captured_screenshots
+Other UI Enhancements
 
-Stores screenshot class, confidence, path, timestamp.
+Custom title bar buttons
 
-Database operations:
+Shadow around window
 
-save_capture()
+Smooth animations
 
-save_log()
+Dark theme styling
 
-get_captures()
+F. app/utils.py
 
-get_logs()
+Contains only:
+{ \rtf1 }
 
-4. Utilities (v1)
-generate_tree_and_collect_code.py
+Appears corrupted or incomplete (should be removed or fixed).
 
-Creates a directory tree representation.
+G. generate_tree_and_collect_code.py (same as v1)
 
-Exports all .py files into a single PROJECT_EXPORT.txt.
+Creates directory tree
 
-Skips dataset folders (train, test).
+Exports all .py sources
 
-Useful for submission and documentation.
+Skips "train" and "test" folders
 
-5. Technical Limitations / Issues (v1)
+Slight path change for new project root
 
-(These will help compare with v2/v3 when you upload them.)
+No functional changes.
 
-Hard-coded DroidCam URL
+4. Database File (detections.db)
 
-"http://192.168.29.184:4747/video"
+Totally different from v1:
 
-Breaks if network/device changes.
+New user management system
 
-Fixed 900x500 video container
+New snapshot system
 
-Not responsive, not DPI-aware.
+Old v1 tables (detection_log, captured_screenshots) no longer exist.
 
-Prediction threshold is fixed (0.5)
+5. YOLO Model
 
-Cannot modify from UI.
+v1 used TensorFlow Keras .keras
 
-Database logging insufficiently integrated
+v2 uses Ultralytics YOLOv8 .pt model
 
-detection_log is created but not shown anywhere.
+Faster
 
-UI is monolithic
+More modern
 
-All logic in one big file (main.py).
+Supports real-time annotation
 
-No modular window separation (settings/history/etc.).
+Major architectural upgrade.
 
-No exception handling
+6. Snapshot System
+v1:
 
-If model file or camera fails, program exits abruptly.
+Saved image + DB record
 
-Model loaded from Keras file without versioning
+Log tab showed captures
 
-No fallback model, no version check.
+v2:
 
-Screenshot capture path is fixed
+Saves image to /snapshots/
 
-Always stored in /captures/ with no option to customize.
+Does NOT store data in UI
 
-No threading
+Uses a simple filesystem approach
 
-GUI may freeze if camera stream lags.
+Only the main window can open the folder
 
-No icon, splash screen, or branding
+7. UI Architecture
+v1:
 
-Visual identity is basic.
+Everything inside one file, main.py
 
-6. Possible Upgrade Areas (to check in next versions)
+Basic PyQt5 tabs
 
-When you send v2 or other versions, I will compare them, but here are the natural upgrade areas from v1:
+v2:
 
-UI/UX
+Login Window
 
-Add separate modules: detect_window.py, history_window.py, settings_window.py.
+Main Dashboard
 
-Add navigation menu instead of tabs.
+Detection Window
 
-Modern styling and animations.
+All separated in modules
 
-Camera Handling
+Clean, multi-window UX
 
-Add camera selector.
+Dark mode themes everywhere
 
-Add proper reconnect mechanism.
+Frameless custom title bar in detection window
 
-Support USB webcam fallback.
+Much more professional UI.
 
-Model Handling
+8. Requirements
 
-Allow selecting different models from UI.
+requirements.txt added
 
-Display model version and metadata.
+Likely includes: PyQt5, ultralytics, opencv-python, etc.
 
-Database
+(Not shown, but file exists.)
 
-Add image preview inside logs.
+9. Issues / Weaknesses Noted in v2
 
-Add search/filter.
+(All details included.)
 
-Add delete function.
+utils.py is corrupted (RTF string)
 
-Architecture
+Password stored in plain text
 
-Use MVC-like structure.
+YOLO model path is absolute, not relative
 
-Split code into multiple modules for maintainability.
+Camera URL hardcoded
 
-Performance
+Snapshots are not written to database
 
-Use threading/qasync to prevent UI freezing.
+Users list visible to all users
 
-Pre-load model asynchronously.
+No profile-level permissions
+
+No detection history viewer (unlike v1)
+
+No way to change camera source in UI
+
+realtime_detect.py runs in a separate process, no IPC
+
+10. Summary Sentence (One-Line Overview)
+
+v2 transforms v1’s single-file TensorFlow GUI into a modular multi-window YOLOv8-based application with authentication, a dashboard, a custom frameless detection UI, a redesigned SQLite schema, and improved UI styling, while also introducing new snapshot handling, user management, and separation of components.
