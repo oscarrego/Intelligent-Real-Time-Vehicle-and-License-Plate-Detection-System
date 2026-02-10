@@ -1,7 +1,0 @@
-{
-    "camera_url": "http://xxx.xxx.xx.xxx:xxxx/video",
-    "theme": "DARK",
-    "target_fps": 40,
-    "vehicle_model_path": "vehicle_yolov8s_best_v2.pt",
-    "plate_model_path": "license_plate_recognition_v1.pt"
-}

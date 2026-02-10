@@ -1,1 +1,0 @@
-Vehicle Detection & License Plate Recognition System
