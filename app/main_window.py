@@ -2,151 +2,193 @@
 
 import sys
 import os
-import sqlite3
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QPushButton, QVBoxLayout, QWidget,
-    QMessageBox, QTableWidget, QTableWidgetItem, QDialog, QHeaderView
+    QMessageBox
 )
-from PyQt5.QtCore import Qt
-from app.database import DatabaseHelper
-from app.detect_window import DetectWindow
-from app.history_window import HistoryWindow   # NEW IMPORT
+from PyQt5.QtCore import Qt, QSize
 
+from app.detect_window import DetectWindow
+from app.history_window import HistoryWindow
 from src import theme_manager
 from src.config import BASE_DIR
+from src.svg_icon import load_svg_tinted   # THEME-AWARE SVG LOADER
+
+
+# -----------------------------------------------------------
+ICONS_DIR = BASE_DIR / "assets" / "icons"
+ICON_SIZE = 20
+# -----------------------------------------------------------
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, username):
+    def __init__(self):
         super().__init__()
-        self.username = username
-        self.db = DatabaseHelper()
-        self.setWindowTitle(f"Vehicle Detection - Logged in as {username}")
 
+        self.setWindowTitle("Vehicle Detection System")
         self.setGeometry(400, 200, 600, 480)
 
         self.detect_window = None
         self.history_window = None
+
+        # Buttons
+        self.start_btn = QPushButton(" Start Detection")
+        self.snapshot_btn = QPushButton(" Open Snapshots")
+        self.history_btn = QPushButton(" View Plate History")
+        self.theme_btn = QPushButton("")  # Text updated by theme
+
+        for btn in (
+            self.start_btn,
+            self.snapshot_btn,
+            self.history_btn,
+            self.theme_btn,
+        ):
+            btn.setMinimumHeight(48)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
+
+        # Button Actions
+        self.start_btn.clicked.connect(self.open_detection_window)
+        self.snapshot_btn.clicked.connect(self.open_snapshots)
+        self.history_btn.clicked.connect(self.open_history)
+        self.theme_btn.clicked.connect(self.toggle_theme)
+
         self.initUI()
 
+        # Register for theme updates
+        try:
+            if hasattr(theme_manager, "dispatcher"):
+                theme_manager.dispatcher.theme_changed.connect(self.reload_icons_for_theme)
+        except Exception:
+            pass
+
+        # Initial icon load
+        self.reload_icons_for_theme()
+
+    # -----------------------------------------------------------
     def initUI(self):
         layout = QVBoxLayout()
 
-        self.start_btn = QPushButton("🚗 Start Detection")
-        self.snapshot_btn = QPushButton("📸 Open Snapshots")
-        self.view_users_btn = QPushButton("👥 View Users")
-
-        self.history_btn = QPushButton("📄 View Plate History")   # NEW BUTTON
-
-        self.theme_btn = QPushButton("🌞 Light Mode")
-        self.logout_btn = QPushButton("🔒 Logout")
-
-        # Button actions
-        self.start_btn.clicked.connect(self.open_detection_window)
-        self.snapshot_btn.clicked.connect(self.open_snapshots)
-        self.view_users_btn.clicked.connect(self.view_users)
-        self.history_btn.clicked.connect(self.open_history)   # NEW
-        self.theme_btn.clicked.connect(self.toggle_theme)
-        self.logout_btn.clicked.connect(self.logout)
-
-        # Layout
-        for btn in [
+        for btn in (
             self.start_btn,
             self.snapshot_btn,
-            self.view_users_btn,
-            self.history_btn,       # NEW
+            self.history_btn,
             self.theme_btn,
-            self.logout_btn
-        ]:
-            btn.setMinimumHeight(50)
-            btn.setCursor(Qt.PointingHandCursor)
+        ):
             layout.addWidget(btn)
 
         layout.setContentsMargins(70, 40, 70, 40)
-        layout.setSpacing(20)
+        layout.setSpacing(16)
 
         container = QWidget()
         container.setLayout(layout)
+
         self.setCentralWidget(container)
 
+    # -----------------------------------------------------------
+    def reload_icons_for_theme(self):
+        """Reload icons based on current theme."""
+        color = "#000000" if theme_manager.current_theme == "LIGHT" else "#FFFFFF"
+
+        play_icon = ICONS_DIR / "play-circle.svg"
+        camera_icon = ICONS_DIR / "camera.svg"
+        history_icon = ICONS_DIR / "history.svg"
+        sun_icon = ICONS_DIR / "sun.svg"
+        moon_icon = ICONS_DIR / "moon.svg"
+
+        # Load icons safely
+        try: self.start_btn.setIcon(load_svg_tinted(play_icon, ICON_SIZE, color))
+        except: pass
+
+        try: self.snapshot_btn.setIcon(load_svg_tinted(camera_icon, ICON_SIZE, color))
+        except: pass
+
+        try: self.history_btn.setIcon(load_svg_tinted(history_icon, ICON_SIZE, color))
+        except: pass
+
+        # Theme button
+        try:
+            if theme_manager.current_theme == "DARK":
+                self.theme_btn.setText(" Light Mode")
+                self.theme_btn.setIcon(load_svg_tinted(sun_icon, ICON_SIZE, color))
+            else:
+                self.theme_btn.setText(" Dark Mode")
+                self.theme_btn.setIcon(load_svg_tinted(moon_icon, ICON_SIZE, color))
+        except:
+            pass
+
+        # Update DetectWindow icons if open
+        if self.detect_window is not None and hasattr(self.detect_window, "update_icons"):
+            self.detect_window.update_icons()
+
+        # Update HistoryWindow icons if open
+        if self.history_window is not None and hasattr(self.history_window, "update_icons"):
+            self.history_window.update_icons()
+
+    # -----------------------------------------------------------
     def toggle_theme(self):
+        """Switch between light/dark mode."""
         app = QApplication.instance()
 
         if theme_manager.current_theme == "DARK":
             theme_manager.apply_theme(app, "LIGHT")
-            self.theme_btn.setText("🌙 Dark Mode")
         else:
             theme_manager.apply_theme(app, "DARK")
-            self.theme_btn.setText("🌞 Light Mode")
 
+        self.reload_icons_for_theme()
+
+    # -----------------------------------------------------------
     def open_detection_window(self):
-        if self.detect_window is None:
-            self.detect_window = DetectWindow()
+        """Open the detection window safely without duplicates."""
+
+        # If already exists, reopen it normally
+        if self.detect_window is not None:
+            self.detect_window.show()
+            self.detect_window.raise_()
+            self.detect_window.activateWindow()
+            self.detect_window.update_icons()
+            return
+
+        # Create new instance
+        self.detect_window = DetectWindow()
+
+        # When closed → reset reference
+        self.detect_window.destroyed.connect(self.on_detect_window_closed)
+
         self.detect_window.show()
         self.detect_window.raise_()
         self.detect_window.activateWindow()
 
+    def on_detect_window_closed(self):
+        """Called when DetectWindow is destroyed."""
+        self.detect_window = None
+
+    # -----------------------------------------------------------
     def open_history(self):
-        """Open the Plate Detection History UI."""
+        """Open history window (always new for safe refresh)."""
         self.history_window = HistoryWindow()
         self.history_window.show()
 
+    # -----------------------------------------------------------
     def open_snapshots(self):
         snapshot_dir = BASE_DIR / "snapshots"
+
         if not snapshot_dir.exists():
             QMessageBox.warning(self, "Not Found", "Snapshots folder not found!")
             return
+
         try:
             os.startfile(str(snapshot_dir))
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to open folder:\n{e}")
 
-    def view_users(self):
-        db_path = BASE_DIR / "detections.db"
-        if not db_path.exists():
-            QMessageBox.warning(self, "Database Missing", "detections.db not found!")
-            return
 
-        conn = sqlite3.connect(str(db_path))
-        cur = conn.cursor()
-        try:
-            cur.execute("SELECT username FROM users")
-            users = cur.fetchall()
-            conn.close()
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to fetch users:\n{e}")
-            return
-
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Registered Users")
-        dialog.setGeometry(450, 300, 400, 300)
-
-        table = QTableWidget()
-        table.setColumnCount(1)
-        table.setHorizontalHeaderLabels(["Username"])
-        table.horizontalHeader().setStretchLastSection(True)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        table.setEditTriggers(QTableWidget.NoEditTriggers)
-
-        table.setRowCount(len(users))
-        for i, user in enumerate(users):
-            item = QTableWidgetItem(user[0])
-            item.setFlags(item.flags() & ~Qt.ItemIsEditable)
-            table.setItem(i, 0, item)
-
-        layout = QVBoxLayout()
-        layout.addWidget(table)
-        dialog.setLayout(layout)
-        dialog.exec_()
-
-    def logout(self):
-        self.close()
-        QMessageBox.information(self, "Logout", "You have been logged out.")
-
-
+# -----------------------------------------------------------
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     theme_manager.apply_theme(app, "DARK")
-    window = MainWindow("TestUser")
-    window.show()
+
+    win = MainWindow()
+    win.show()
+
     sys.exit(app.exec_())

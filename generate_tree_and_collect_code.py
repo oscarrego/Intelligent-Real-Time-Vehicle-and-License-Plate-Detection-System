@@ -75,7 +75,7 @@ def export_all(root_path, final_output_file):
 # ============================================
 
 if __name__ == "__main__":
-    root = r"E:\Project_(v4)\Code_and_Files\YOLO_Realtime"
+    root = r"E:\Project(v5)\Code_and_Files\YOLO_Realtime"
 
     final_output = os.path.join(root, "PROJECT_EXPORT.txt")
 

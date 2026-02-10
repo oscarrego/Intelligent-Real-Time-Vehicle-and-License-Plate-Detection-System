@@ -3,6 +3,7 @@
 import os
 import csv
 from datetime import datetime
+
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
     QHeaderView, QAbstractItemView, QHBoxLayout, QLineEdit, QPushButton,
@@ -13,13 +14,15 @@ from PyQt5.QtCore import Qt, QSize, QDate
 
 from app.database import DatabaseHelper
 from app.image_viewer import ImageViewer
+from src.theme_manager import get_table_style, get_widget_style, current_theme
+from src.icon_loader import load_icon   # <-- THEME-AWARE ICON LOADER
 
-THUMB_SIZE = 80   # Medium thumbnails
+THUMB_SIZE = 80
 
-# Map YOLO class ID -> Label
+
 VEHICLE_CLASS_MAP = {
     0: "CAR",
-    1: "BIKE",
+    1: "MOTORBIKE",
     2: "TRUCK",
     3: "BUS",
     4: "AUTO",
@@ -28,62 +31,63 @@ VEHICLE_CLASS_MAP = {
 
 
 class ClickableLabel(QLabel):
-    """QLabel that emits clicked with an associated payload (path)."""
+    """Thumbnail that opens full image on click."""
     def __init__(self, path=None, parent=None):
         super().__init__(parent)
         self.path = path
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            # re-emit by calling parent's handler if exists
             if hasattr(self.parent(), "on_thumbnail_clicked"):
                 self.parent().on_thumbnail_clicked(self.path)
         super().mousePressEvent(event)
 
 
 class HistoryWindow(QWidget):
+
+    ICON_SIZE = QSize(22, 22)  # Same size as main window icons
+
     def __init__(self):
         super().__init__()
 
-        self.setWindowTitle("Plate Detection History — Dashboard")
-        self.setGeometry(300, 180, 1000, 640)
+        self.setWindowTitle("License Plate History")
+        self.setGeometry(300, 180, 1100, 650)
 
         self.db = DatabaseHelper()
-
-        # raw rows from DB
-        self.all_rows = []  # list of tuples as returned by DB
-        # filtered rows shown in table
+        self.all_rows = []
         self.filtered_rows = []
+
+        self._viewer = None
 
         self.init_ui()
         self.load_all_rows()
         self.apply_filters_and_refresh()
 
-    # ---------------- UI ----------------
+    # -----------------------------------------------------------
     def init_ui(self):
         layout = QVBoxLayout(self)
 
         # Title
-        title = QLabel("📄 License Plate Detection — History Dashboard")
+        title = QLabel("License Plate Detection History")
         title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("font-size:18px; font-weight:bold;")
+        title.setStyleSheet("font-size:18px; font-weight:600; " + get_widget_style())
         layout.addWidget(title)
 
-        # Toolbar (Search, Date range, Type, Export, Delete)
+        # ---------------- Toolbar ----------------
         toolbar = QHBoxLayout()
 
-        # Search by plate text
+        # Search
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("Search plate text...")
         self.search_input.textChanged.connect(self.on_filter_changed)
         toolbar.addWidget(self.search_input)
 
-        # Date range: start / end
+        # Date filter
         self.date_start = QDateEdit(calendarPopup=True)
-        self.date_start.setDisplayFormat("yyyy-MM-dd")
         self.date_end = QDateEdit(calendarPopup=True)
+        self.date_start.setDisplayFormat("yyyy-MM-dd")
         self.date_end.setDisplayFormat("yyyy-MM-dd")
-        # defaults: no restriction -> set wide range
+
         self.date_start.setDate(QDate(2000, 1, 1))
         self.date_end.setDate(QDate.currentDate())
 
@@ -95,127 +99,111 @@ class HistoryWindow(QWidget):
         toolbar.addWidget(QLabel("To:"))
         toolbar.addWidget(self.date_end)
 
-        # Vehicle type filter
+        # Vehicle filter dropdown
         self.type_combo = QComboBox()
-        self.type_combo.addItem("All")
-        # Add names from VEHICLE_CLASS_MAP
+        self.type_combo.addItem("All", None)
         for k in sorted(VEHICLE_CLASS_MAP.keys()):
-            self.type_combo.addItem(VEHICLE_CLASS_MAP[k], userData=k)
+            self.type_combo.addItem(VEHICLE_CLASS_MAP[k], k)
         self.type_combo.currentIndexChanged.connect(self.on_filter_changed)
         toolbar.addWidget(self.type_combo)
 
-        # Export CSV
-        self.export_btn = QPushButton("⬇ Export CSV")
+        # Export CSV button (now an attribute so update_icons can access it)
+        self.export_btn = QPushButton("Export CSV")
+        self.export_btn.setIcon(load_icon("download"))
+        self.export_btn.setIconSize(self.ICON_SIZE)
         self.export_btn.clicked.connect(self.export_csv)
         toolbar.addWidget(self.export_btn)
 
-        # Delete selected
-        self.delete_btn = QPushButton("🗑 Delete Selected")
+        # Delete button (now an attribute)
+        self.delete_btn = QPushButton("Delete Selected")
+        self.delete_btn.setIcon(load_icon("trash-can"))
+        self.delete_btn.setIconSize(self.ICON_SIZE)
         self.delete_btn.clicked.connect(self.delete_selected)
         toolbar.addWidget(self.delete_btn)
 
         layout.addLayout(toolbar)
 
-        # Table
+        # ---------------- Table ----------------
         self.table = QTableWidget()
-        self.table.setColumnCount(7)
+        self.table.setColumnCount(8)
         self.table.setHorizontalHeaderLabels([
-            "",  # plate crop thumbnail
-            "",  # full frame thumbnail
+            "Plate",
+            "Frame",
             "Plate Text",
             "Confidence",
             "Vehicle Type",
+            "Track ID",
             "Timestamp",
-            "ID"  # hidden id (for actions)
+            "ID"
         ])
+
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setIconSize(QSize(THUMB_SIZE, THUMB_SIZE))
         self.table.verticalHeader().setDefaultSectionSize(THUMB_SIZE + 8)
+        self.table.setColumnHidden(7, True)
 
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.Stretch)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        for i in range(8):
+            if i == 2:
+                header.setSectionResizeMode(i, QHeaderView.Stretch)
+            else:
+                header.setSectionResizeMode(i, QHeaderView.ResizeToContents)
 
-        # hide the ID column visually but keep for data
-        self.table.setColumnHidden(6, True)
-
-        # keep dark-mode friendly stylesheet (unchanged)
-        self.table.setStyleSheet("""
-            QHeaderView::section {
-                background-color: #2b2b2b;
-                color: white;
-                padding: 6px;
-                font-size: 14px;
-                border: 1px solid #444;
-            }
-            QTableWidget {
-                background-color: #1e1e1e;
-                color: white;
-                gridline-color: #444;
-                font-size: 13px;
-            }
-        """)
-
-        # double-click row to open full frame
-        self.table.cellDoubleClicked.connect(self.on_cell_double_clicked)
+        self.table.setStyleSheet(get_table_style())
+        self.table.cellDoubleClicked.connect(self.on_row_double_click)
 
         layout.addWidget(self.table)
-        self.setLayout(layout)
 
-    # ---------------- Data ----------------
+    # -----------------------------------------------------------
     def load_all_rows(self):
-        """Load all rows from DB into memory (self.all_rows)."""
         rows = self.db.get_history()
-        # rows: id, plate_text, confidence, vehicle_class, timestamp, full_frame_path, plate_crop_path
         self.all_rows = rows
 
-        # ensure date widgets have sensible min/max
-        try:
-            if rows:
-                # parse first timestamp (they are ordered DESC by id)
-                dates = [datetime.strptime(r[4], "%Y%m%d_%H%M%S") for r in rows]
-                earliest = min(dates)
-                latest = max(dates)
-                self.date_start.setDate(QDate(earliest.year, earliest.month, earliest.day))
-                self.date_end.setDate(QDate(latest.year, latest.month, latest.day))
-        except Exception:
-            pass
+        # Initialize date limits
+        dates = []
+        for r in rows:
+            try:
+                dt = datetime.strptime(r[5], "%Y%m%d_%H%M%S")
+                dates.append(dt)
+            except:
+                pass
 
+        if dates:
+            self.date_start.setDate(QDate(dates[0].year, dates[0].month, dates[0].day))
+            self.date_end.setDate(QDate(dates[-1].year, dates[-1].month, dates[-1].day))
+
+    # -----------------------------------------------------------
+    def on_filter_changed(self, *_):
+        self.apply_filters_and_refresh()
+
+    # -----------------------------------------------------------
     def apply_filters_and_refresh(self):
-        """Apply filters (search, date, type) to all_rows and refresh table."""
-        q = self.search_input.text().strip().upper()
-        start_qdate = self.date_start.date().toPyDate()
-        end_qdate = self.date_end.date().toPyDate()
-        # inclusive end: include whole day
-        selected_type_index = self.type_combo.currentIndex()
-        selected_type_data = None
-        if selected_type_index > 0:
-            selected_type_data = self.type_combo.currentData()  # integer class id
-        # build filtered list
-        filtered = []
-        for r in self.all_rows:
-            rec_id, plate_text, confidence, vehicle_class, timestamp_str, full_frame, plate_crop = r
+        q = (self.search_input.text() or "").upper().strip()
+        start_date = self.date_start.date().toPyDate()
+        end_date = self.date_end.date().toPyDate()
+        vtype = self.type_combo.currentData()
 
-            # plate text filter
+        filtered = []
+
+        for r in self.all_rows:
+            rec_id, track_id, plate_text, confidence, vehicle_class, timestamp, full_frame, plate_crop = r
+
+            # Search
             if q and q not in (plate_text or "").upper():
                 continue
 
-            # date filter
+            # Date
             try:
-                dt = datetime.strptime(timestamp_str, "%Y%m%d_%H%M%S").date()
-            except Exception:
-                continue
-            if dt < start_qdate or dt > end_qdate:
+                dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S").date()
+            except:
                 continue
 
-            # vehicle type
-            if selected_type_data is not None and int(vehicle_class) != int(selected_type_data):
+            if not (start_date <= dt <= end_date):
+                continue
+
+            # Vehicle type
+            if vtype is not None and int(vehicle_class) != int(vtype):
                 continue
 
             filtered.append(r)
@@ -223,146 +211,170 @@ class HistoryWindow(QWidget):
         self.filtered_rows = filtered
         self.refresh_table()
 
+    # -----------------------------------------------------------
     def refresh_table(self):
-        """Clear table and populate using self.filtered_rows"""
         self.table.setRowCount(len(self.filtered_rows))
-        for row_i, row in enumerate(self.filtered_rows):
-            rec_id, plate_text, confidence, vehicle_class, timestamp_str, full_frame, plate_crop = row
 
-            # Plate crop thumbnail (clickable)
-            crop_label = ClickableLabel(path=plate_crop, parent=self)
-            crop_pix = self.load_thumbnail(plate_crop)
-            crop_label.setPixmap(crop_pix)
-            crop_label.setAlignment(Qt.AlignCenter)
-            crop_label.path = plate_crop
-            self.table.setCellWidget(row_i, 0, crop_label)
+        for row_i, r in enumerate(self.filtered_rows):
+            rec_id, track_id, plate_text, confidence, vehicle_class, timestamp, full_frame, plate_crop = r
 
-            # Full frame thumbnail (clickable)
-            frame_label = ClickableLabel(path=full_frame, parent=self)
-            frame_pix = self.load_thumbnail(full_frame)
-            frame_label.setPixmap(frame_pix)
-            frame_label.setAlignment(Qt.AlignCenter)
-            frame_label.path = full_frame
-            self.table.setCellWidget(row_i, 1, frame_label)
+            # Plate thumbnail
+            plate_lbl = ClickableLabel(path=plate_crop, parent=self)
+            plate_lbl.setPixmap(self.load_thumbnail(plate_crop))
+            plate_lbl.setAlignment(Qt.AlignCenter)
+            self.table.setCellWidget(row_i, 0, plate_lbl)
+
+            # Frame thumbnail
+            frame_lbl = ClickableLabel(path=full_frame, parent=self)
+            frame_lbl.setPixmap(self.load_thumbnail(full_frame))
+            frame_lbl.setAlignment(Qt.AlignCenter)
+            self.table.setCellWidget(row_i, 1, frame_lbl)
 
             # Plate text
             self.table.setItem(row_i, 2, QTableWidgetItem(plate_text))
-            # Confidence
-            self.table.setItem(row_i, 3, QTableWidgetItem(f"{float(confidence):.2f}"))
-            # Vehicle type (name)
-            vehicle_name = VEHICLE_CLASS_MAP.get(int(vehicle_class), "UNKNOWN")
-            self.table.setItem(row_i, 4, QTableWidgetItem(vehicle_name))
-            # Timestamp (format to readable)
-            try:
-                dt = datetime.strptime(timestamp_str, "%Y%m%d_%H%M%S")
-                ts_readable = dt.strftime("%Y-%m-%d %H:%M:%S")
-            except Exception:
-                ts_readable = timestamp_str
-            self.table.setItem(row_i, 5, QTableWidgetItem(ts_readable))
-            # ID (hidden)
-            self.table.setItem(row_i, 6, QTableWidgetItem(str(rec_id)))
 
-    # ---------------- UI helpers ----------------
+            # Confidence
+            try:
+                conf_val = float(confidence)
+            except:
+                conf_val = 0.0
+            self.table.setItem(row_i, 3, QTableWidgetItem(f"{conf_val:.2f}"))
+
+            # Vehicle type
+            vname = VEHICLE_CLASS_MAP.get(int(vehicle_class), "UNKNOWN")
+            self.table.setItem(row_i, 4, QTableWidgetItem(vname))
+
+            # Track ID
+            self.table.setItem(row_i, 5, QTableWidgetItem(str(track_id)))
+
+            # Timestamp
+            try:
+                dt = datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
+                readable = dt.strftime("%Y-%m-%d %H:%M:%S")
+            except:
+                readable = timestamp
+            self.table.setItem(row_i, 6, QTableWidgetItem(readable))
+
+            # Hidden ID
+            self.table.setItem(row_i, 7, QTableWidgetItem(str(rec_id)))
+
+    # -----------------------------------------------------------
     def load_thumbnail(self, path):
-        """Return QPixmap scaled thumbnail (fallback placeholder if missing)."""
         if not path or not os.path.exists(path):
             img = QImage(THUMB_SIZE, THUMB_SIZE, QImage.Format_RGB32)
-            img.fill(Qt.darkGray)
+            img.fill(Qt.darkGray if current_theme != "LIGHT" else Qt.lightGray)
             return QPixmap.fromImage(img)
-        pix = QPixmap(path)
-        return pix.scaled(THUMB_SIZE, THUMB_SIZE, Qt.KeepAspectRatio, Qt.SmoothTransformation)
 
-    # ---------------- Events ----------------
-    def on_filter_changed(self, *_):
-        self.apply_filters_and_refresh()
+        return QPixmap(path).scaled(
+            THUMB_SIZE, THUMB_SIZE,
+            Qt.KeepAspectRatio,
+            Qt.SmoothTransformation
+        )
 
+    # -----------------------------------------------------------
     def on_thumbnail_clicked(self, path):
-        """Open clicked image in ImageViewer."""
         if not path or not os.path.exists(path):
-            QMessageBox.warning(self, "Not found", "Image not available.")
+            QMessageBox.warning(self, "Missing", "Image not found.")
             return
+
         viewer = ImageViewer(path, title=os.path.basename(path))
         viewer.show()
         viewer.raise_()
-        # Keep reference so it doesn't get garbage-collected
         self._viewer = viewer
 
-    def on_cell_double_clicked(self, row, col):
-        """Double-click any cell -> open full frame (column 1)"""
-        # get full frame path from hidden ID column's row data
-        try:
-            item = self.table.item(row, 6)
-            if not item:
-                return
-            rec_id = int(item.text())
-            # find row in filtered_rows by id
-            for r in self.filtered_rows:
-                if int(r[0]) == rec_id:
-                    full_frame = r[5]
-                    self.on_thumbnail_clicked(full_frame)
-                    return
-        except Exception:
-            pass
+    # -----------------------------------------------------------
+    def on_row_double_click(self, row, col):
+        item = self.table.item(row, 7)
+        if not item:
+            return
 
-    # ---------------- Actions ----------------
+        rec_id = int(item.text())
+
+        for r in self.filtered_rows:
+            if int(r[0]) == rec_id:
+                self.on_thumbnail_clicked(r[6])
+                break
+
+    # -----------------------------------------------------------
     def export_csv(self):
-        """Export current filtered rows to CSV."""
         if not self.filtered_rows:
             QMessageBox.information(self, "No data", "Nothing to export.")
             return
-        fname, _ = QFileDialog.getSaveFileName(self, "Export CSV", "plate_history.csv", "CSV files (*.csv)")
+
+        fname, _ = QFileDialog.getSaveFileName(
+            self, "Export CSV", "plate_history.csv", "CSV Files (*.csv)"
+        )
         if not fname:
             return
 
         try:
             with open(fname, "w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
-                writer.writerow(["id", "plate_text", "confidence", "vehicle_class", "timestamp", "full_frame_path", "plate_crop_path"])
+                writer.writerow([
+                    "id", "track_id", "plate_text", "confidence",
+                    "vehicle_class", "timestamp",
+                    "full_frame_path", "plate_crop_path"
+                ])
                 for r in self.filtered_rows:
                     writer.writerow(r)
-            QMessageBox.information(self, "Exported", f"Exported {len(self.filtered_rows)} rows to:\n{fname}")
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to export CSV:\n{e}")
 
+            QMessageBox.information(self, "Exported", f"Saved to:\n{fname}")
+
+        except Exception as e:
+            QMessageBox.critical(self, "Error", str(e))
+
+    # -----------------------------------------------------------
     def delete_selected(self):
-        """Delete the selected row(s) with confirmation."""
-        sel = self.table.selectionModel().selectedRows()
-        if not sel:
-            QMessageBox.information(self, "No selection", "Please select one or more rows to delete.")
+        selected = self.table.selectionModel().selectedRows()
+        if not selected:
+            QMessageBox.information(self, "No selection", "Select rows to delete.")
             return
 
-        # collect IDs
         ids = []
-        for model_index in sel:
-            row = model_index.row()
-            id_item = self.table.item(row, 6)
-            if id_item:
-                try:
-                    ids.append(int(id_item.text()))
-                except Exception:
-                    pass
+        for s in selected:
+            item = self.table.item(s.row(), 7)
+            if item:
+                ids.append(int(item.text()))
 
         if not ids:
-            QMessageBox.information(self, "No valid ID", "Cannot determine selected record IDs.")
             return
 
-        # confirm
-        resp = QMessageBox.question(self, "Confirm Delete", f"Delete {len(ids)} selected record(s)? This will also remove image files.", QMessageBox.Yes | QMessageBox.No)
-        if resp != QMessageBox.Yes:
+        if QMessageBox.question(
+            self, "Confirm Delete",
+            f"Delete {len(ids)} selected records?",
+            QMessageBox.Yes | QMessageBox.No
+        ) != QMessageBox.Yes:
             return
 
         deleted = 0
         for rid in ids:
-            ok = self.db.delete_plate_history(rid)
-            if ok:
+            if self.db.delete_plate_history(rid):
                 deleted += 1
-                # also remove from self.all_rows
                 self.all_rows = [r for r in self.all_rows if int(r[0]) != rid]
 
-        if deleted:
-            QMessageBox.information(self, "Deleted", f"Deleted {deleted} record(s).")
-        else:
-            QMessageBox.warning(self, "Not deleted", "No records deleted (check logs).")
-
-        # refresh table
+        QMessageBox.information(self, "Deleted", f"{deleted} records removed.")
         self.apply_filters_and_refresh()
+
+    # -----------------------------------------------------------
+    def update_icons(self):
+        """
+        Refresh toolbar icons according to current theme.
+        Call this after theme change (MainWindow.reload_icons_for_theme).
+        """
+        try:
+            self.export_btn.setIcon(load_icon("download"))
+            self.export_btn.setIconSize(self.ICON_SIZE)
+        except Exception:
+            pass
+
+        try:
+            self.delete_btn.setIcon(load_icon("trash-can"))
+            self.delete_btn.setIconSize(self.ICON_SIZE)
+        except Exception:
+            pass
+
+    # -----------------------------------------------------------
+    def showEvent(self, event):
+        # ensure stylesheet is correct for the currently applied theme
+        self.table.setStyleSheet(get_table_style())
+        super().showEvent(event)

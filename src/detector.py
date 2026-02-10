@@ -1,11 +1,10 @@
-# src/detector.py
-
 from ultralytics import YOLO
 import torch
 import numpy as np
 from pathlib import Path
 import cv2
-import easyocr
+from paddleocr import PaddleOCR
+import re
 
 from src.config import (
     VEHICLE_MODEL_PATH,
@@ -17,13 +16,27 @@ from src.config import (
     OCR_CONF_THRESHOLD
 )
 
+# ---------------------------------------------------------
+# CHARACTER CORRECTION RULES (Indian License Plate Patterns)
+# ---------------------------------------------------------
+REPLACEMENTS = {
+    "0": ["O", "D", "Q"],
+    "1": ["I", "L", "|"],
+    "2": ["Z"],
+    "5": ["S"],
+    "6": ["G"],
+    "8": ["B"],
+    "9": ["g", "q"],
+}
+
+VALID_STATE_CODES = [
+    "KA","MH","DL","TN","KL","GJ","UP","RJ","PB","HR","BR","WB","MP","CG","AP","TS","OD",
+    "UK","HP","JK","GA","AS","TR","MN","NL","AR","SK","PY","LD","CH"
+]
 
 class YOLOWrapper:
     """
-    Wrapper around YOLOv8 models for:
-    - Vehicle detection
-    - License plate detection
-    - OCR preprocessing + text extraction
+    YOLO + Plate Detection + PaddleOCR + Smart Plate Correction
     """
 
     def __init__(self, vehicle_model_path: Path = None, plate_model_path: Path = None, device: str = None):
@@ -33,7 +46,7 @@ class YOLOWrapper:
         self.device = device
 
         vehicle_model_path = vehicle_model_path or VEHICLE_MODEL_PATH
-        plate_model_path   = plate_model_path   or PLATE_MODEL_PATH
+        plate_model_path = plate_model_path or PLATE_MODEL_PATH
 
         self.vehicle_model = YOLO(str(vehicle_model_path))
         self.plate_model   = YOLO(str(plate_model_path))
@@ -44,8 +57,14 @@ class YOLOWrapper:
         self.max_det = MAX_VEHICLE_DET
         self.ocr_conf = OCR_CONF_THRESHOLD
 
-        self.ocr_reader = easyocr.Reader(['en'], gpu=torch.cuda.is_available())
+        # ------------------------------------------
+        # LAZY LOAD OCR (IMPORTANT FIX)
+        # ------------------------------------------
+        # Do NOT load PaddleOCR here (it freezes GUI!)
+        self.ocr_reader = None
 
+    # -------------------------------------------------------------
+    # VEHICLE DETECTION
     # -------------------------------------------------------------
     def detect_vehicles(self, frame: np.ndarray):
         h0, w0 = frame.shape[:2]
@@ -54,16 +73,11 @@ class YOLOWrapper:
         infer_frame = cv2.resize(frame, (imgsz, imgsz))
 
         results = self.vehicle_model.predict(
-            infer_frame,
-            conf=self.conf,
-            iou=self.iou,
-            max_det=self.max_det,
-            device=self.device,
-            verbose=False
+            infer_frame, conf=self.conf, iou=self.iou,
+            max_det=self.max_det, device=self.device, verbose=False
         )
 
         out = []
-
         if len(results) and len(results[0].boxes):
             boxes = results[0].boxes
             xyxy = boxes.xyxy.cpu().numpy()
@@ -80,32 +94,38 @@ class YOLOWrapper:
                     "cls": int(cls_arr[i]),
                     "conf": float(confs[i])
                 })
-
         return out
 
     # -------------------------------------------------------------
+    # PLATE DETECTION IN CROP
+    # -------------------------------------------------------------
     def detect_plates_in_crop(self, crop: np.ndarray):
+        if crop is None or crop.size == 0:
+            return []
+        h, w = crop.shape[:2]
+        if h < 25 or w < 25:
+            return []
+
         imgsz = self.infer_size
-        infer_crop = cv2.resize(crop, (imgsz, imgsz))
+
+        try:
+            infer_crop = cv2.resize(crop, (imgsz, imgsz))
+        except:
+            return []
 
         results = self.plate_model.predict(
-            infer_crop,
-            conf=self.conf,
-            iou=self.iou,
-            max_det=5,
-            device=self.device,
-            verbose=False
+            infer_crop, conf=self.conf, iou=self.iou,
+            max_det=5, device=self.device, verbose=False
         )
 
         out = []
-
         if len(results) and len(results[0].boxes):
             boxes = results[0].boxes
             xyxy = boxes.xyxy.cpu().numpy()
             confs = boxes.conf.cpu().numpy()
 
-            scale_x = crop.shape[1] / imgsz
-            scale_y = crop.shape[0] / imgsz
+            scale_x = w / imgsz
+            scale_y = h / imgsz
 
             for i in range(len(xyxy)):
                 x1, y1, x2, y2 = xyxy[i]
@@ -113,49 +133,91 @@ class YOLOWrapper:
                     "xyxy": (int(x1 * scale_x), int(y1 * scale_y), int(x2 * scale_x), int(y2 * scale_y)),
                     "conf": float(confs[i])
                 })
-
         return out
 
     # -------------------------------------------------------------
-    def preprocess_for_ocr(self, img):
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    # CLEANUP & CORRECTION
+    # -------------------------------------------------------------
+    def correct_plate_text(self, raw: str):
+        if not raw:
+            return None
 
-        kernel = np.array([[0, -1, 0],
-                           [-1, 5, -1],
-                           [0, -1, 0]])
-        sharp = cv2.filter2D(gray, -1, kernel)
+        raw = raw.upper().replace(" ", "").replace("-", "")
+        raw = ''.join(ch for ch in raw if ch.isalnum())
 
-        clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-        enhanced = clahe.apply(sharp)
+        if len(raw) < 4:
+            return raw
 
-        enlarged = cv2.resize(enhanced, None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR)
-        return enlarged
+        corrected = ""
+        for ch in raw:
+            fixed = ch
+            for correct_digit, wrong_list in REPLACEMENTS.items():
+                if ch in wrong_list:
+                    fixed = correct_digit
+            corrected += fixed
+
+        # State code (light repair)
+        match = re.match(r"([A-Z]{1,2})(.*)", corrected)
+        if match:
+            st = match.group(1)
+            if st not in VALID_STATE_CODES and len(st) == 1:
+                if corrected.startswith("K"):
+                    corrected = "KA" + corrected[1:]
+                elif corrected.startswith("M"):
+                    corrected = "MH" + corrected[1:]
+
+        return corrected
 
     # -------------------------------------------------------------
+    # FINAL OCR USING LAZY-LOADED PADDLEOCR
+    # -------------------------------------------------------------
     def read_plate_text(self, crop: np.ndarray):
-        pre = self.preprocess_for_ocr(crop)
-
-        results = self.ocr_reader.readtext(pre, detail=1, paragraph=False)
-
-        if not results:
+        if crop is None or crop.size == 0:
             return None
 
-        best = max(results, key=lambda x: x[2])
-        text = best[1]
-        conf = best[2]
+        # ---------- LAZY LOAD OCR HERE (REAL FIX) ----------
+        if self.ocr_reader is None:
+            print("Loading PaddleOCR... (This happens only once)")
+            self.ocr_reader = PaddleOCR(lang='en')
+            print("PaddleOCR Ready!")
 
-        if conf < self.ocr_conf:
+        rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+
+        try:
+            result = self.ocr_reader.ocr(rgb)
+        except Exception:
             return None
 
-        text = (
-            text.upper()
-                .replace(" ", "")
-                .replace("-", "")
-        )
-
-        text = ''.join(ch for ch in text if ch.isalnum())
-
-        if len(text) == 0:
+        if not result:
             return None
 
-        return text
+        best_text = None
+        best_conf = -1
+
+        for entry in result:
+            try:
+                cand = entry[1]
+
+                if isinstance(cand, (list, tuple)) and len(cand) >= 2:
+                    txt, conf = cand[0], float(cand[1])
+                elif isinstance(cand, str):
+                    txt = cand
+                    conf = float(entry[2]) if len(entry) > 2 else 0.0
+                else:
+                    txt = entry[-2]
+                    conf = float(entry[-1])
+
+            except:
+                continue
+
+            if conf > best_conf:
+                best_conf = conf
+                best_text = txt
+
+        if best_text is None:
+            return None
+
+        if best_conf < self.ocr_conf:
+            return None
+
+        return self.correct_plate_text(best_text)
