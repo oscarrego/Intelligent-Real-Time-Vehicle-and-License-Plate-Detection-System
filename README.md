@@ -207,47 +207,4 @@ While Sentinel is a desktop application, it acts as a client consuming streaming
 3. **EasyOCR Character Inference:** Consumes EasyOCR engine wrappers which fetch local weights or pull network configuration dynamically from PyTorch Hub if needed.
 4. **Local Storage Database API:** Leverages standard SQLite3 database operations. Database read-writes are performed asynchronously through python-sqlite integration with thread-safe buffers.
 
----
 
-## Deployment Section
-
-### Where the Application is Hosted
-Sentinel's releases and dependencies are hosted on a remote deployment storage platform:
-- **Hosting Platform:** Google Cloud Storage (GCS) and GitHub Releases.
-- **Build Distribution:** Compiled binaries are uploaded as executable packages accessible by end-users.
-
-### Deployment Approach & Required Services
-- **CI/CD Build Runner:** GitHub Actions Windows VM runners are utilized to build standalone applications on pull requests or release triggers.
-- **Packaging Utility:** PyInstaller wraps python environments, libraries (like PyTorch and PyQt6), assets, and model weights into a single distributable bundle.
-- **Required Cloud Services:**
-  - **Storage Bucket:** Cloud Storage (AWS S3 or GCS) to host raw `.exe` packages and model file archives.
-  - **GitHub Release Pages:** Houses version tags, release notes, and assets download URLs.
-
-### Steps to Compile and Deploy an Update
-Follow these steps to generate a new application version:
-
-1. **Test the Code Locally:** Ensure the Python environment is clean and all tests run successfully.
-2. **Execute PyInstaller Compilation:**
-   Open PowerShell in the project root and run:
-   ```powershell
-   pyinstaller Sentinel.spec
-   ```
-   *This command utilizes the specifications defined in `Sentinel.spec` to bundle YOLO weights, assets, layouts, and configurations.*
-3. **Retrieve Compiled Executable:**
-   Navigate to the `dist/` folder where you will find the standalone application folder or executable:
-   ```
-   dist/Sentinel.exe
-   ```
-4. **Deploy to Hosting Provider:**
-   - **Manual Deploy:** Upload the newly created `Sentinel.exe` to your remote file server, GCP Bucket, or S3 repository.
-   - **Automated Deploy:** Push a new Git release tag (e.g. `git tag -a v0.7.0 -m "Release v0.7.0" && git push --tags`). The GitHub Actions workflow compiles the application and uploads the output to GitHub Releases automatically.
-
----
-
-## Live Deployment & Distribution URL
-
-End-users and operators can retrieve the latest stable release and model packages from the following live deployment endpoints:
-
-- **Download Compiled Executable:** [https://github.com/oscarrego/Sentinel/releases/download/v0.7.0/Sentinel.exe](https://github.com/oscarrego/Sentinel/releases/download/v0.7.0/Sentinel.exe) (Alternative Cloud Mirror: [GCP Bucket Download Link](https://storage.googleapis.com/sentinel-alpr-releases/v0.7.0/Sentinel.exe))
-- **Latest Release Repository Page:** [https://github.com/oscarrego/Sentinel/releases](https://github.com/oscarrego/Sentinel/releases)
-- **Project Repository:** [https://github.com/oscarrego/Sentinel](https://github.com/oscarrego/Sentinel)
