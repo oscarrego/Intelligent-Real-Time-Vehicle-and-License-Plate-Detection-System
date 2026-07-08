@@ -1,20 +1,10 @@
 # Sentinel: Real-Time Vehicle Detection & License Plate Recognition System
 
-Sentinel is a high-performance, real-time desktop application built for vehicle detection, license plate identification, and Optical Character Recognition (OCR). Powered by a dual-stage **YOLOv8** pipeline and **EasyOCR**, Sentinel provides an interactive, modern user interface featuring native Windows 11 Mica visual effects, dark/light theme options, and non-blocking asynchronous data logging.
+Sentinel is a high-performance, real-time desktop application built for vehicle detection, license plate identification, and Optical Character Recognition (OCR). Powered by a dual-stage **YOLOv8** pipeline and **EasyOCR**, Sentinel provides an interactive modern user interface , dark/light theme options, and non-blocking asynchronous data logging.
 
----
 
-## Table of Contents
-1. [Project Overview](#project-overview)
-2. [Key Features](#key-features)
-3. [System Architecture](#system-architecture)
-4. [Tech Stack](#tech-stack)
-5. [Directory Structure](#directory-structure)
-6. [Setup & Installation](#setup--installation)
-7. [Environment & Configuration](#environment--configuration)
-8. [API Details](#api-details)
-9. [Deployment Section](#deployment-section)
-10. [Live Deployment & Distribution URL](#live-deployment--distribution-url)
+
+
 
 ---
 
@@ -207,4 +197,4 @@ While Sentinel is a desktop application, it acts as a client consuming streaming
 3. **EasyOCR Character Inference:** Consumes EasyOCR engine wrappers which fetch local weights or pull network configuration dynamically from PyTorch Hub if needed.
 4. **Local Storage Database API:** Leverages standard SQLite3 database operations. Database read-writes are performed asynchronously through python-sqlite integration with thread-safe buffers.
 
-
+---
