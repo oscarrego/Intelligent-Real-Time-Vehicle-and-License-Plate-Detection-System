@@ -183,7 +183,7 @@ The application keeps all runtime configurations inside `settings.json` at the r
 
 | Parameter | Type | Default Value | Description |
 | :--- | :--- | :--- | :--- |
-| `camera_url` | String | `"http://192.168.137.46:4747/video"` | RTSP stream link, MJPEG camera URL, or video file path (use `0` for default webcam). |
+| `camera_url` | String | `"http://182.143.111.22:8989/video"` | RTSP stream link, MJPEG camera URL, or video file path (use `0` for default webcam). |
 | `theme` | String | `"DARK"` | Theme applied: `"DARK"` or `"LIGHT"`. |
 | `target_fps` | Integer | `20` | Maximum processing frame rate. |
 | `ocr_enabled` | Boolean | `true` | Toggles license plate character reading (EasyOCR). |
