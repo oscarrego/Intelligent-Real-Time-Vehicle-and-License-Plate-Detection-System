@@ -1,0 +1,17 @@
+{
+    "camera_url": "http://192.168.137.46:4747/video",
+    "theme": "DARK",
+    "target_fps": 20,
+    "ocr_enabled": true,
+    "vehicle_model_path": "vehicle_yolov8s_best_v2.pt",
+    "plate_model_path": "license_plate_recognition_v1.pt",
+    "ocr_confidence": 0.5,
+    "max_vehicle_det": 15,
+    "conf_threshold": 0.25,
+    "iou_threshold": 0.45,
+    "infer_size": 640,
+    "app_icon_path": "assets/icons/app_icon.ico",
+    "app_user_model_id": "Oscar.Sentinel.RealtimeALPR",
+    "splash_media_path": "assets/splash/introt1.mp4",
+    "splash_media_mode": "auto"
+}
