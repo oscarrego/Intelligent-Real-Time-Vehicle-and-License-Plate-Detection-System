@@ -1,5 +1,5 @@
 {
-    "camera_url": "http://192.168.137.46:4747/video",
+    "camera_url": "http://xxx.xxx.xxx.46:4747/video",
     "theme": "DARK",
     "target_fps": 20,
     "ocr_enabled": true,

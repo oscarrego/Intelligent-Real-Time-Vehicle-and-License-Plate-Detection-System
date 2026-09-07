@@ -1,43 +1,70 @@
-# Sentinel: Real-Time Vehicle Detection & License Plate Recognition System
+# 🛡️ Sentinel: Real-Time Vehicle Detection & License Plate Recognition System
 
-Sentinel is a high-performance, real-time desktop application built for vehicle detection, license plate identification, and Optical Character Recognition (OCR). Powered by a dual-stage **YOLOv8** pipeline and **EasyOCR**, Sentinel provides an interactive modern user interface , dark/light theme options, and non-blocking asynchronous data logging.
+<div align="center">
 
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![PyQt6](https://img.shields.io/badge/GUI-PyQt6-green.svg)](https://www.riverbankcomputing.com/software/pyqt/)
+[![YOLOv8](https://img.shields.io/badge/YOLOv8-Ultralytics-orange.svg)](https://github.com/ultralytics/ultralytics)
+[![EasyOCR](https://img.shields.io/badge/OCR-EasyOCR-yellow.svg)](https://github.com/JaidedAI/EasyOCR)
+[![Platform Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6.svg)](https://www.microsoft.com/windows)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-oscarrego%2FSentinel-181717.svg?logo=github)](https://github.com/oscarrego/Sentinel)
 
-
-
-
----
-
-## Project Overview
-
-Sentinel is designed for monitoring traffic streams (from IP cameras, local video streams, or direct hardware video inputs) to perform vehicle classification and extract license plate characters. It operates entirely on-device, offering fast inference times, local SQLite database storage for history retrieval, and responsive control panels. 
-
-The application utilizes an advanced PyQt6 frontend styled with a dynamic dark/light theme, custom SVG icons, and a custom startup splash screen (capable of playing startup introduction videos or GIFs).
-
----
-
-## Key Features
-
-- **Dual-Stage YOLOv8 Inference:**
-  - **Stage 1 (Vehicle Detection):** Detects and classifies vehicles (cars, trucks, motorcycles, buses, etc.) using a fine-tuned YOLOv8 model.
-  - **Stage 2 (License Plate Localisation):** Crops detected vehicle regions and applies a secondary YOLOv8 model to precisely locate license plates.
-- **Robust OCR Pipeline:** Utilizes EasyOCR to extract alphanumeric characters from license plate crops, including custom cleaning, validation, and region-specific formatting rules (e.g., standard Indian vehicle registration formats).
-- **Asynchronous Processing Architecture:** 
-  - Offloads real-time camera capture and AI inference to worker threads.
-  - Queues SQLite commits into an async background database writer thread to ensure the UI frame rate remains completely lag-free.
-- **Modern User Interface:** Built on PyQt6 with native Windows 11 Mica translucent window effects, a dynamic dark/light stylesheet, system metrics monitoring, and custom layout controls.
-- **Analytics & Records Vault:** A dedicated history viewer window allowing search, filtration, deletion, and preview of full frame captures and cropped license plates.
-- **Configurable Settings Panel:** Real-time adjustments of confidence thresholds, IoU, target FPS, camera streams, model weights, and OCR parameters without restarting the application.
+<p align="center">
+  A high-performance, real-time desktop AI vision system for vehicle detection, license plate identification, and Optical Character Recognition (OCR). Powered by a dual-stage <b>YOLOv8</b> pipeline and <b>EasyOCR</b>, packaged inside an intuitive PyQt6 interface featuring native Windows 11 Mica visual effects and non-blocking asynchronous data logging.
+</p>
 
 ---
 
-## System Architecture
+### 🎬 Live Demo & Preview
 
-The following diagram illustrates the flow of frames and data processing in the application:
+<p align="center">
+  <img src="assets/gif/sentinel.gif" alt="Sentinel Application Preview" width="850"/>
+</p>
+
+---
+
+</div>
+
+## 📑 Table of Contents
+1. [Project Overview](#-project-overview)
+2. [Key Features](#-key-features)
+3. [System Architecture](#-system-architecture)
+4. [Tech Stack](#-tech-stack)
+5. [Directory Structure](#-directory-structure)
+6. [Setup & Installation](#-setup--installation)
+7. [Configuration & Settings](#-configuration--settings)
+8. [API & Pipeline Details](#-api--pipeline-details)
+
+---
+
+## 🔭 Project Overview
+
+**Sentinel** monitors live traffic video feeds (from IP cameras, RTSP streams, local video files, or USB webcams) to detect vehicles, pinpoint their license plates, and extract registration numbers on the fly. 
+
+It runs entirely **on-device** for maximum privacy and low latency, utilizing multithreaded workers to prevent UI stuttering, and stores detection logs and captured frames in a local SQLite database. The modern PyQt6 user interface incorporates Windows 11 Mica materials, dynamic dark/light theme switching, and real-time hardware telemetry.
+
+---
+
+## ✨ Key Features
+
+- **🚀 Dual-Stage YOLOv8 Vision Pipeline:**
+  - **Stage 1 (Vehicle Detection):** Detects and classifies vehicles (cars, trucks, motorcycles, buses) across frames.
+  - **Stage 2 (License Plate Localisation):** Crops detected vehicle regions and feeds them to a specialized license plate detector for high-precision bounding boxes.
+- **🔤 Robust OCR Engine:** Integrates EasyOCR to extract alphanumeric characters from cropped plates, with validation logic and regular expression formatting for regional plate standards.
+- **⚡ Asynchronous Multithreaded Architecture:** 
+  - Offloads video capture and model inference into independent background worker threads.
+  - Queues database writes through an `AsyncDBWriter` background thread to guarantee smooth 60 FPS GUI rendering.
+- **🎨 Modern Windows 11 Interface:** Built on PyQt6 with native Mica translucent effects, custom SVG icons, system performance monitors (CPU, RAM, FPS), and full dark/light theme toggle.
+- **🗄️ Records & Analytics Vault:** Dedicated search and history interface to inspect, filter, export, or delete historical detections alongside full-frame snapshots and cropped plate images.
+- **⚙️ Dynamic In-App Settings:** Tweak camera URLs, detection confidence, IoU, inference size, and OCR thresholds directly from the UI without restarting.
+
+---
+
+## 🏛️ System Architecture
 
 ```mermaid
 graph TD
-    A[Camera Stream / IP Video] -->|OpenCV VideoCapture| B[Inference Worker Thread]
+    A[Camera Stream / IP Video / File] -->|OpenCV VideoCapture| B[Inference Worker Thread]
     B -->|Preprocess Frame| C[YOLOv8 Vehicle Model]
     C -->|Vehicle Bounding Box| D[YOLOv8 Plate Model]
     D -->|Plate Crop| E[EasyOCR Engine]
@@ -45,156 +72,150 @@ graph TD
     F -->|Validated Event| G[PyQt6 UI Thread]
     F -->|Event Data & Images| H[Async SQLite DB Writer]
     H -->|Queue Insert| I[(detections.db)]
-    G -->|Interactive UI View| J[Main Window / History Vault]
+    G -->|Real-time Rendering| J[Main Dashboard / Live Monitor / Vault]
 ```
 
 ### Component Breakdown
-1. **Startup Controller (`run.py`):** Configures app identity (Windows User Model ID for taskbar grouping), theme styles, loads the splash media (image/GIF/video), runs model warm-ups in a background thread, and instantiates the main application.
-2. **Detection & OCR Engine (`src/detector.py` & `src/ocr_reader.py`):** Encapsulates model predictions, device loading (CUDA or CPU), custom non-maximum suppression (NMS), text formatting/cleaning, and plate syntax validation.
-3. **Database Manager (`app/database.py`):** Uses an asynchronous writer thread (`AsyncDBWriter`) with a thread-safe Queue to execute database inserts asynchronously, preventing I/O locks on the GUI.
-4. **GUI Components (`app/`):**
-   - [main_window.py](file:///e:/Sentinel/Code_and_Data/Sentinel/app/main_window.py): Central dashboard containing launches, settings, and vault tools.
-   - [detect_window.py](file:///e:/Sentinel/Code_and_Data/Sentinel/app/detect_window.py): Real-time video player displaying bounding boxes, active logs, live FPS, and system resource monitors.
-   - [history_window.py](file:///e:/Sentinel/Code_and_Data/Sentinel/app/history_window.py): Local history manager.
-   - [settings_window.py](file:///e:/Sentinel/Code_and_Data/Sentinel/app/settings_window.py): User settings visual editor.
+- **Startup Controller (`run.py`):** Configures application identity (Windows User Model ID for taskbar grouping), loads themes and splash screen media, initializes background model warm-up, and starts the main application loop.
+- **Detection & OCR Engine (`src/detector.py`, `src/ocr_reader.py`):** Handles model initialization (CUDA / CPU), inference pipelines, custom NMS filtering, text cleanup, and license plate format validation.
+- **Database Subsystem (`app/database.py`):** Provides thread-safe asynchronous database logging via `AsyncDBWriter` to avoid disk I/O bottlenecks on the GUI thread.
+- **GUI Windows (`app/`):**
+  - [`main_window.py`](app/main_window.py): Central dashboard and launchpad.
+  - [`detect_window.py`](app/detect_window.py): Live video stream monitor, bounding box overlay, telemetry, and recent detection sidebar.
+  - [`history_window.py`](app/history_window.py): History archive viewer with search, filtration, and image inspection.
+  - [`settings_window.py`](app/settings_window.py): Visual configuration manager for runtime options.
+  - [`splash_screen.py`](app/splash_screen.py): Animated media/video splash screen displayed during model preloading.
 
 ---
 
-## Tech Stack
+## 🛠️ Tech Stack
 
-- **GUI Framework:** PyQt6 (version 6.x)
-- **Computer Vision & Video I/O:** OpenCV (opencv-python)
-- **Deep Learning Inference:** PyTorch (torch / torchvision), Ultralytics YOLOv8 (ultralytics==8.3.0)
-- **Optical Character Recognition (OCR):** EasyOCR
-- **Database Engine:** SQLite (sqlite3)
-- **System Metrics & Diagnostics:** psutil
-- **Build / Packaging Tool:** PyInstaller
-- **Operating System Compatibility:** Windows 10/11 (highly optimized for Win 11 native styles)
+| Domain | Technologies |
+| :--- | :--- |
+| **GUI Framework** | PyQt6 (v6.x) with custom styles & Windows 11 Mica integration |
+| **Computer Vision** | OpenCV (`opencv-python`) |
+| **Deep Learning** | PyTorch (`torch`, `torchvision`), Ultralytics YOLOv8 |
+| **OCR Engine** | EasyOCR |
+| **Database** | SQLite3 with thread-safe asynchronous queue writer |
+| **System Diagnostics** | `psutil` (real-time CPU, RAM, and FPS monitoring) |
+| **Build / Packaging Tool** | PyInstaller |
+| **Operating System** | Windows 10 / Windows 11 (optimized for Win 11 native aesthetics) |
 
 ---
 
-## Directory Structure
+## 📁 Directory Structure
 
-```
+```text
 Sentinel/
-│
-├── app/                       # GUI Windows and Database Helpers
+├── app/                       # GUI windows and database layer
 │   ├── __init__.py
-│   ├── database.py            # Local SQLite helper & Async DB Writer
-│   ├── detect_window.py       # Live detection video feed and overlay
-│   ├── history_window.py      # History archive searcher & image viewer
-│   ├── main_window.py         # Main menu control dashboard
+│   ├── database.py            # SQLite schema and Async DB Writer thread
+│   ├── detect_window.py       # Live detection video feed, telemetry & overlay
+│   ├── history_window.py      # Historical detection viewer & search
+│   ├── image_viewer.py        # High-resolution image preview dialog
+│   ├── login_window.py        # User authentication dialog
+│   ├── main_window.py         # Primary control dashboard
 │   ├── settings_window.py     # Configuration interface
-│   └── splash_screen.py       # Animated video/image splash window
-│
-├── assets/                    # Graphical resources
-│   ├── icons/                 # SVG and ICO icons
-│   └── splash/                # Video/Image resources for intro splash
-│
-├── models/                    # YOLOv8 Weights (.pt files)
-│   ├── customlpr.pt           # License plate model
+│   └── splash_screen.py       # Animated intro splash screen
+├── assets/                    # Graphical assets and resources
+│   ├── gif/
+│   │   └── sentinel.gif       # Application preview GIF
+│   ├── icons/                 # SVG and ICO application icons
+│   └── splash/                # Splash screen video/image media
+├── models/                    # Pretrained YOLOv8 weights (.pt files)
+│   ├── customlpr.pt           # License plate detection model
 │   └── vehicle_yolov8s_best_v2.pt # Vehicle detection model
-│
-├── src/                       # Central Logic, Managers, & Utils
-│   ├── app_assets.py          # Assets path resolver
-│   ├── app_identity.py        # Windows Taskbar metadata registration
+├── src/                       # Backend logic, helpers, and utilities
+│   ├── app_assets.py          # Asset path resolver for dev & bundled builds
+│   ├── app_identity.py        # Windows taskbar grouping registration
 │   ├── config.py              # Configuration layer
-│   ├── detector.py            # YOLO and EasyOCR wrapper
-│   ├── settings_manager.py    # Read/Write settings.json utility
+│   ├── detector.py            # YOLOv8 inference wrapper
+│   ├── ocr_reader.py          # EasyOCR pipeline and plate text parser
+│   ├── settings_manager.py    # JSON settings persistence
 │   ├── theme_manager.py       # Dynamic dark/light stylesheet manager
-│   ├── win_effects.py         # Windows 11 Mica translucent window effects
-│   └── window_utils.py        # Window helper tools
-│
-├── detections/                # Automatically created on first run (stores logs)
+│   ├── win_effects.py         # Windows 11 Mica translucent window styling
+│   └── window_utils.py        # Screen centering and window helper methods
+├── detections/                # Auto-generated detection storage
 │   ├── frames/                # Saved full-frame detection snapshots
 │   └── plates/                # Saved cropped license plate images
-│
-├── run.py                     # Entry point of the application
-├── Sentinel.spec              # PyInstaller compilation specification
-├── requirements.txt           # Main python package dependencies
-├── settings.json              # Current runtime configuration parameters
-└── detections.db              # SQLite storage database (generated automatically)
+├── detections.db              # Local SQLite database (auto-generated)
+├── requirements.txt           # Python dependency requirements
+├── run.py                     # Main application entry point
+├── Sentinel.spec              # PyInstaller build specification
+└── settings.json              # Application runtime configuration
 ```
 
 ---
 
-## Setup & Installation
+## 🚀 Setup & Installation
 
 ### Prerequisites
-- **Python 3.10+** (Python 3.10.x or 3.11.x recommended)
-- **CUDA-compatible GPU (Optional):** NVIDIA GPU with CUDA Toolkit installed is recommended for real-time video inference. If CUDA is not available, Sentinel will fallback to CPU processing.
+- **Python 3.10+** (Python 3.10 or 3.11 recommended)
+- **NVIDIA GPU with CUDA (Optional, Recommended):** For high-framerate real-time inference. Sentinel will automatically fall back to CPU if no CUDA GPU is detected.
 
-### Installation Steps
+### 1. Clone the Repository
+```bash
+git clone https://github.com/oscarrego/Sentinel.git
+cd Sentinel
+```
 
-1. **Clone the Repository:**
-   ```bash
-   git clone https://github.com/oscarrego/Sentinel.git
-   cd Sentinel
-   ```
+### 2. Create & Activate a Virtual Environment
+```powershell
+# Windows (PowerShell)
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+```
 
-2. **Create and Activate a Virtual Environment:**
-   ```powershell
-   # Windows (PowerShell)
-   python -m venv venv
-   .\venv\Scripts\Activate.ps1
-   ```
+### 3. Install Dependencies
+```bash
+pip install -r requirements.txt
+pip install PyQt6 easyocr PyInstaller
+```
 
-3. **Install Dependencies:**
-   Install core packages using `requirements.txt`:
-   ```bash
-   pip install -r requirements.txt
-   ```
-   *Note: Ensure PyQt6 and EasyOCR are also installed in your environment:*
-   ```bash
-   pip install PyQt6 easyocr PyInstaller
-   ```
+### 4. Verify Model Weights
+Ensure model weights are located in the `models/` directory:
+- `models/vehicle_yolov8s_best_v2.pt` (Vehicle detection model)
+- `models/customlpr.pt` (License plate detection model)
 
-4. **Verify Deep Learning Model Weights:**
-   Ensure the following weights are placed inside the `models/` directory:
-   - `vehicle_yolov8s_best_v2.pt` (Vehicle detector)
-   - `customlpr.pt` (License plate localizer)
-
-5. **Run the Application:**
-   ```bash
-   python run.py
-   ```
+### 5. Launch the Application
+```bash
+python run.py
+```
 
 ---
 
-## Environment & Configuration
+## ⚙️ Configuration & Settings
 
-### Environment Variables
-Sentinel utilizes standard high-DPI variables to adapt to user screen resolutions automatically. These are defined inside the code but can be adjusted or overridden via system variables:
-- `QT_FONT_DPI`: Controls application font scaling (Default: `96`)
-- `QT_SCALE_FACTOR`: Defines the UI layout resolution modifier (Default: `1`)
+Application settings are persisted in `settings.json` and can be adjusted through the in-app **Settings** window or edited manually:
 
-### Configuration Options (`settings.json`)
-The application keeps all runtime configurations inside `settings.json` at the root folder. You can edit this file manually or alter it using the in-app settings screen:
-
-| Parameter | Type | Default Value | Description |
+| Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `camera_url` | String | `"http://182.143.111.22:8989/video"` | RTSP stream link, MJPEG camera URL, or video file path (use `0` for default webcam). |
-| `theme` | String | `"DARK"` | Theme applied: `"DARK"` or `"LIGHT"`. |
-| `target_fps` | Integer | `20` | Maximum processing frame rate. |
-| `ocr_enabled` | Boolean | `true` | Toggles license plate character reading (EasyOCR). |
-| `ocr_confidence`| Float | `0.5` | Threshold for OCR engine predictions. |
-| `vehicle_model_path` | String | `"vehicle_yolov8s_best_v2.pt"` | Filename of vehicle YOLO model under `models/`. |
-| `plate_model_path` | String | `"customlpr.pt"` | Filename of plate YOLO model under `models/`. |
-| `conf_threshold` | Float | `0.25` | Confidence threshold for vehicle YOLO detection. |
-| `iou_threshold` | Float | `0.45` | IoU threshold for YOLO NMS. |
-| `max_vehicle_det`| Integer | `15` | Maximum vehicles to process simultaneously per frame. |
-| `infer_size` | Integer | `640` | YOLO image input resolution. |
-| `splash_media_path` | String | `"assets/splash/introt1.mp4"` | Filepath of splash movie/GIF/image. |
-| `splash_media_mode` | String | `"auto"` | Splash screen playback mode (`auto`, `image`, `gif`, `video`). |
+| `camera_url` | String | `"0"` / Stream URL | RTSP/MJPEG stream link, video file path, or `0` for primary webcam. |
+| `theme` | String | `"DARK"` | Active UI theme (`"DARK"` or `"LIGHT"`). |
+| `target_fps` | Integer | `20` | Max inference frame rate target. |
+| `ocr_enabled` | Boolean | `true` | Toggle EasyOCR license plate character recognition. |
+| `ocr_confidence` | Float | `0.5` | Minimum confidence threshold for OCR character predictions. |
+| `vehicle_model_path` | String | `"vehicle_yolov8s_best_v2.pt"` | Vehicle model file in `models/`. |
+| `plate_model_path` | String | `"customlpr.pt"` | License plate model file in `models/`. |
+| `conf_threshold` | Float | `0.25` | Confidence threshold for vehicle detection. |
+| `iou_threshold` | Float | `0.45` | IoU threshold for Non-Maximum Suppression (NMS). |
+| `max_vehicle_det` | Integer | `15` | Maximum simultaneous vehicles detected per frame. |
+| `infer_size` | Integer | `640` | Input image resolution for YOLO inference. |
+| `splash_media_path` | String | `"assets/splash/introt1.mp4"` | File path of the intro splash media. |
+| `splash_media_mode` | String | `"auto"` | Splash screen mode (`"auto"`, `"image"`, `"gif"`, `"video"`). |
 
 ---
 
-## API Details
+## 📡 API & Pipeline Details
 
-While Sentinel is a desktop application, it acts as a client consuming streaming feeds and local APIs:
-1. **Video Streaming Input API:** OpenCV’s `cv2.VideoCapture()` interfaces with camera networks using protocols such as RTSP, HTTP (MJPEG streams like IP Webcam), RTMP, and local system cameras.
-2. **Object Detection API:** Uses PyTorch and Ultralytics YOLOv8 Python bindings (`ultralytics.YOLO`) to run forward passes, return bounding box tensors, and fetch detection probabilities.
-3. **EasyOCR Character Inference:** Consumes EasyOCR engine wrappers which fetch local weights or pull network configuration dynamically from PyTorch Hub if needed.
-4. **Local Storage Database API:** Leverages standard SQLite3 database operations. Database read-writes are performed asynchronously through python-sqlite integration with thread-safe buffers.
+Sentinel acts as a standalone client processing incoming feeds and managing local data:
+1. **Video Streaming Input:** Interfaces via OpenCV `cv2.VideoCapture()` supporting RTSP, RTMP, HTTP MJPEG camera feeds, and USB webcams.
+2. **YOLOv8 Inference Pipeline:** Performs batched/single-frame inference using PyTorch and Ultralytics YOLOv8 wrappers (`ultralytics.YOLO`), generating bounding box coordinates and classification labels.
+3. **EasyOCR Character Inference:** Receives cropped plate images, executes optical character recognition, filters special characters, and matches syntax patterns.
+4. **Asynchronous Local Storage:** Writes detections and metadata into SQLite asynchronously without locking the GUI event loop.
 
 ---
+
+<div align="center">
+  <sub>Built with ❤️ by <a href="https://github.com/oscarrego">Oscar Rego</a></sub>
+</div>
