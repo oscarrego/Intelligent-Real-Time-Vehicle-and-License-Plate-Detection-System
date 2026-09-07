@@ -7,6 +7,7 @@
 [![YOLOv8](https://img.shields.io/badge/YOLOv8-Ultralytics-orange.svg)](https://github.com/ultralytics/ultralytics)
 [![EasyOCR](https://img.shields.io/badge/OCR-EasyOCR-yellow.svg)](https://github.com/JaidedAI/EasyOCR)
 [![Platform Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6.svg)](https://www.microsoft.com/windows)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-oscarrego%2FSentinel-181717.svg?logo=github)](https://github.com/oscarrego/Sentinel)
 
 <p align="center">
   A high-performance, real-time desktop AI vision system for vehicle detection, license plate identification, and Optical Character Recognition (OCR). Powered by a dual-stage <b>YOLOv8</b> pipeline and <b>EasyOCR</b>, packaged inside an intuitive PyQt6 interface featuring native Windows 11 Mica visual effects and non-blocking asynchronous data logging.
@@ -14,7 +15,7 @@
 
 ---
 
-### 🎬 Live Demo & Preview
+### Preview
 
 <p align="center">
   <img src="assets/gif/sentinel.gif" alt="Sentinel Application Preview" width="850"/>
